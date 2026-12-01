@@ -3,12 +3,15 @@
 The raw dataset is personal data and is not tracked in Git, so integration
 tests use a generated dataset with the same schema as ``config.yaml``.
 """
+import logging
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 import yaml
+
+from src.logging import reset_logging
 
 TARGET = "charges"
 NUMERIC = ["age", "bmi", "children"]
@@ -18,6 +21,15 @@ SEED = 47
 REGIONS = ["northeast", "northwest", "southeast", "southwest"]
 # Rows of the messy frame whose target cannot be used (text and missing).
 BAD_TARGET_ROWS = [3, 4]
+
+
+@pytest.fixture(autouse=True)
+def isolated_logging():
+    """Undo any logging setup a test triggers, so handlers never leak into later tests."""
+    level = logging.getLogger().level
+    yield
+    reset_logging()
+    logging.getLogger().setLevel(level)
 
 
 def make_raw(rows: int = ROWS, seed: int = SEED) -> pd.DataFrame:

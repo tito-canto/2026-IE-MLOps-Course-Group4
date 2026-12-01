@@ -1,4 +1,4 @@
-# [Project name: to be decided]
+# Insurance Cost Prediction
 
 ## Setup
 

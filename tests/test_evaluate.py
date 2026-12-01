@@ -9,7 +9,8 @@ from src.config import load_config
 from src.evaluate import (
     DEFAULT_METRICS, check_quality_gate, enforce_quality_gate, evaluate, metrics_from_config, predict, scores,
 )
-from src.clean_data import DEFAULT_CONFIG_PATH
+from src.clean_data import DEFAULT_CONFIG_PATH, clean_data
+from src.train import train_model
 
 
 @pytest.fixture
@@ -198,3 +199,35 @@ def test_enforce_quality_gate_raises_when_failed():
     cfg = {"quality_gate": {"metric": "r2", "threshold": 0.8}}
     with pytest.raises(ValueError, match=r"Quality gate failed: r2=0\.5000 \(required >= 0\.8000\)"):
         enforce_quality_gate({"r2": 0.5}, cfg)
+
+
+# ---------- integration: evaluate -> quality gate ----------
+
+@pytest.fixture
+def reserved_metrics(raw_frame, column_kwargs):
+    """Score a model trained by the real pipeline stages on its reserved rows."""
+    result = train_model(clean_data(raw_frame, **column_kwargs), seed=47, **column_kwargs)
+    reserved = result.splits.reserved
+    X = pd.DataFrame(result.final_preprocessor.transform(reserved),
+                     columns=result.feature_columns, index=reserved.index)
+    return evaluate(result.final_model, X, reserved[column_kwargs["target"]])
+
+
+def test_evaluated_metrics_pass_a_gate_above_the_measured_error(reserved_metrics):
+    """A threshold just above the measured MAE lets the run continue."""
+    cfg = {"quality_gate": {"metric": "mae", "threshold": reserved_metrics["mae"] * 1.01}}
+    assert enforce_quality_gate(reserved_metrics, cfg).startswith("mae=")
+
+
+def test_evaluated_metrics_fail_a_gate_below_the_measured_error(reserved_metrics):
+    """A threshold just below the measured MAE stops the run with a clear message."""
+    cfg = {"quality_gate": {"metric": "mae", "threshold": reserved_metrics["mae"] * 0.99}}
+    with pytest.raises(ValueError, match="Quality gate failed"):
+        enforce_quality_gate(reserved_metrics, cfg)
+
+
+def test_gate_metric_must_be_one_the_evaluation_computed(reserved_metrics):
+    """The gate refuses a metric that evaluation did not produce."""
+    cfg = {"quality_gate": {"metric": "r2", "threshold": 0.5}}
+    with pytest.raises(ValueError, match="not computed"):
+        enforce_quality_gate({"mae": reserved_metrics["mae"]}, cfg)

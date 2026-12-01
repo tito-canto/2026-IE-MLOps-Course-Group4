@@ -6,6 +6,8 @@ import pandas.testing as pdt
 import pytest
 import yaml
 
+from src.evaluate import evaluate, scores
+from src.infer import infer
 from src.train import (
     DEFAULT_CONFIG_PATH,
     fit_model,
@@ -13,6 +15,7 @@ from src.train import (
     predict_ols,
     prepare_features,
     run,
+    save_model,
     select_feature_columns,
     split_data,
     train_model,
@@ -256,3 +259,38 @@ def test_repo_config_has_training_settings():
     assert isinstance(cfg["variables"]["seed"], int)
     assert cfg["data"]["target"] == TARGET
     assert set(cfg["data"]["numeric"] + cfg["data"]["categorical"]) == set(cfg["data"]["feature"])
+
+
+# ---------- integration: train -> evaluate ----------
+
+def test_train_split_model_is_scored_by_evaluate_on_the_test_split():
+    """The train-split model and its imputer feed evaluate() on unseen test rows."""
+    result = run_train(make_clean())
+    test = result.splits.test
+    X_test = pd.DataFrame(
+        result.train_imputer.transform(
+            prepare_features(test, PREDICTORS, CATEGORICAL, result.feature_columns)
+        ),
+        columns=result.feature_columns,
+        index=test.index,
+    )
+    metrics = evaluate(result.train_model, X_test, test[TARGET])
+    assert set(metrics) == {"r2", "mae", "rmse"}
+    assert metrics["r2"] > 0.99
+    assert metrics["mae"] < 50
+
+
+def test_saved_bundle_scores_like_the_final_model_on_reserved_rows(tmp_path):
+    """Saved bundle -> infer -> scores matches evaluate() on the in-memory final model."""
+    result = run_train(make_clean())
+    model_path = tmp_path / "model.joblib"
+    save_model(result, model_path, TARGET, NUMERIC, CATEGORICAL)
+    reserved = result.splits.reserved
+
+    from_bundle = scores(reserved[TARGET], infer(joblib.load(model_path), reserved)["prediction"])
+    X_reserved = pd.DataFrame(
+        result.final_preprocessor.transform(reserved),
+        columns=result.feature_columns,
+        index=reserved.index,
+    )
+    assert from_bundle == pytest.approx(evaluate(result.final_model, X_reserved, reserved[TARGET]))

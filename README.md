@@ -12,19 +12,24 @@ Run every command from the repository root.
    cd 2026-IE-MLOps-Course-Group4
    ```
 
-2. **Create and activate the environment** (Python 3.10, pinned packages, test and style tools)
+2. **Create and activate the environment** (Python 3.10.6, pinned packages, test and style tools)
 
    ```bash
    conda env create -f environment.yml
    conda activate insurance-mlops
    ```
 
-   To update an existing environment after `environment.yml` changes, run
+   To update an existing environment after the requirements change, run
    `conda env update -f environment.yml --prune`.
 
-   Without conda: use Python 3.11 or newer (some pins in `requirements.txt` need it), then
-   `python -m venv .venv`, activate it, and run
-   `pip install -r requirements.txt pytest-cov flake8`.
+   Without conda: use Python 3.10.6 (the version in `.python-version`), then
+   `python -m venv .venv`, activate it, and run `pip install -r requirements-dev.txt`.
+
+   Package versions are set in one place: `requirements.txt` lists what the pipeline needs
+   to run, and `requirements-dev.txt` adds notebooks, tests and flake8. `environment.yml`
+   only provides Python and pip, then installs `requirements-dev.txt`.
+   `tests/test_dependencies.py` fails if an import is missing from these files or a
+   version is not pinned with `==`.
 
 3. **Add the data.** Download `insurance.csv` from
    [Kaggle](https://www.kaggle.com/datasets/mosapabdelghany/medical-insurance-cost-dataset)

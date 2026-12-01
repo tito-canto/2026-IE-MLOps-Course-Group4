@@ -237,6 +237,23 @@ def test_saved_model_does_not_contain_training_rows(tmp_path):
     assert bundle["model"].model.endog is None
 
 
+def test_save_model_raises_when_the_saved_file_does_not_reproduce_the_model(tmp_path, monkeypatch):
+    """A bundle that reloads with different predictions is rejected, naming the file."""
+    result = run_train(make_clean())
+    real_load = joblib.load
+
+    def load_with_wrong_model(path):
+        """Reload the bundle but swap in the train-split model, which predicts differently."""
+        bundle = real_load(path)
+        bundle["model"] = result.train_model
+        return bundle
+
+    monkeypatch.setattr("src.train.joblib.load", load_with_wrong_model)
+    model_path = tmp_path / "model.joblib"
+    with pytest.raises(ValueError, match="does not reproduce the fitted model"):
+        save_model(result, model_path, TARGET, NUMERIC, CATEGORICAL)
+
+
 def test_main_cli(tmp_path):
     config_path = write_project(tmp_path, make_clean())
     main(["--config", str(config_path), "--root", str(tmp_path)])

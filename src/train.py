@@ -50,6 +50,13 @@ from src.utils import run_command
 logger = logging.getLogger(__name__)
 
 SPLIT_SETTINGS = ("variables.seed", "split.reserved_size", "split.test_size")
+TRAINING_SETTINGS = (*SPLIT_SETTINGS, "model.objective")
+# Loss each objective minimises, and the gate metrics it is the right objective for.
+OBJECTIVES = {
+    "absolute_error": lambda y, X: sm.QuantReg(y, X).fit(q=0.5),  # median regression
+    "squared_error": lambda y, X: sm.OLS(y, X).fit(),  # ordinary least squares
+}
+OBJECTIVE_FOR_METRIC = {"mae": "absolute_error", "rmse": "squared_error", "r2": "squared_error"}
 
 
 class Splits(NamedTuple):
@@ -106,6 +113,46 @@ def split_settings(cfg: Mapping[str, Any]) -> dict[str, Any]:
     return {"seed": cfg["variables"]["seed"], **{key: cfg["split"][key] for key in ("reserved_size", "test_size")}}
 
 
+def training_settings(cfg: Mapping[str, Any]) -> dict[str, Any]:
+    """Read everything :func:`train_model` needs from the config: split and objective.
+
+    Args:
+        cfg: Loaded configuration with ``variables.seed``, the ``split``
+            section and ``model.objective``.
+
+    Returns:
+        Keyword arguments ``seed``, ``reserved_size``, ``test_size`` and
+        ``objective`` for :func:`train_model`.
+
+    Raises:
+        ValueError: If a setting is missing or the objective is unknown.
+    """
+    require_settings(cfg, TRAINING_SETTINGS)
+    objective = cfg["model"]["objective"]
+    if objective not in OBJECTIVES:
+        raise ValueError(f"model.objective must be one of {sorted(OBJECTIVES)}, got {objective!r}")
+    return {**split_settings(cfg), "objective": objective}
+
+
+def objective_mismatch(cfg: Mapping[str, Any]) -> str | None:
+    """Explain when training would not optimise the metric the quality gate judges.
+
+    Args:
+        cfg: Loaded configuration with ``model.objective`` and ``quality_gate.metric``.
+
+    Returns:
+        A warning message, or ``None`` when the objective matches the gate
+        metric or the gate metric has no matching training objective.
+    """
+    metric = (cfg.get("quality_gate") or {}).get("metric")
+    objective = (cfg.get("model") or {}).get("objective")
+    expected = OBJECTIVE_FOR_METRIC.get(metric)
+    if expected is None or objective == expected:
+        return None
+    return (f"Training minimises {objective!r} but the quality gate judges {metric!r}; "
+            f"set model.objective to {expected!r} so training optimises the gated metric")
+
+
 def split_data(clean: pd.DataFrame, seed: int, reserved_size: float, test_size: float) -> Splits:
     """Set aside the reserved sample, then split the rest into train and test.
 
@@ -136,24 +183,28 @@ def split_data(clean: pd.DataFrame, seed: int, reserved_size: float, test_size: 
     return Splits(development, train, test, reserved)
 
 
-def fit_ols(X: pd.DataFrame, y: pd.Series):
-    """Fit ordinary least squares with an intercept, as in notebook section 6.
+def fit_linear(X: pd.DataFrame, y: pd.Series, objective: str):
+    """Fit a linear model with an intercept that minimises the configured loss.
 
-    OLS minimises squared error. Model quality is still judged with MAE by the
-    quality gate (see ``quality_gate`` in ``config.yaml`` and the README).
+    ``absolute_error`` fits median (least absolute deviation) regression, which
+    minimises the MAE the business case and the quality gate judge;
+    ``squared_error`` fits ordinary least squares, as in notebook section 6.
 
     Args:
         X: Numeric features without an intercept column.
         y: Target values aligned with ``X``.
+        objective: A key of ``OBJECTIVES`` (``model.objective`` in the config).
 
     Returns:
         The fitted statsmodels ``RegressionResultsWrapper``.
 
     Raises:
-        ValueError: If ``X`` and ``y`` have different lengths, or the design is
-            rank-deficient (a feature is an exact linear combination of others,
-            so the coefficients would not be unique).
+        ValueError: If the objective is unknown, ``X`` and ``y`` have different
+            lengths, or the design is rank-deficient (a feature is an exact
+            linear combination of others, so the coefficients would not be unique).
     """
+    if objective not in OBJECTIVES:
+        raise ValueError(f"model.objective must be one of {sorted(OBJECTIVES)}, got {objective!r}")
     if len(X) != len(y):
         raise ValueError(f"Features have {len(X)} rows but the target has {len(y)}")
     design = sm.add_constant(X, has_constant="add")
@@ -162,16 +213,16 @@ def fit_ols(X: pd.DataFrame, y: pd.Series):
         raise ValueError(
             f"Feature design is rank-deficient (rank {rank} of {design.shape[1]} columns): some "
             "features are exact linear combinations of others, for example a constant column or "
-            "two columns that always move together, so the OLS coefficients would not be unique"
+            "two columns that always move together, so the coefficients would not be unique"
         )
-    return sm.OLS(y, design).fit()
+    return OBJECTIVES[objective](y, design)
 
 
-def predict_ols(model, X: pd.DataFrame) -> np.ndarray:
-    """Predict with a fitted OLS model, adding the intercept column it expects.
+def predict_linear(model, X: pd.DataFrame) -> np.ndarray:
+    """Predict with a fitted linear model, adding the intercept column it expects.
 
     Args:
-        model: Result returned by :func:`fit_ols`.
+        model: Result returned by :func:`fit_linear`.
         X: Features with the same columns used for fitting, without an intercept.
 
     Returns:
@@ -189,8 +240,9 @@ def fit_model(
     predictors: Sequence[str],
     categorical: Sequence[str],
     feature_columns: Sequence[str],
+    objective: str,
 ):
-    """Fit the feature recipe and the OLS model on ``frame``.
+    """Fit the feature recipe and the linear model on ``frame``.
 
     Args:
         frame: Rows to fit on, including the target.
@@ -198,18 +250,19 @@ def fit_model(
         predictors: Predictor columns, numeric and categorical.
         categorical: Subset of ``predictors`` that are categorical.
         feature_columns: Frozen design from :func:`select_feature_columns`.
+        objective: Loss to minimise, see :func:`fit_linear`.
 
     Returns:
-        ``(model, recipe)``: the fitted OLS result and the fitted
+        ``(model, recipe)``: the fitted linear model and the fitted
         ``ColumnTransformer`` from :func:`build_feature_recipe`, whose median
         imputer learned only from ``frame``.
 
     Raises:
         KeyError: If a predictor or the target is missing from ``frame``.
-        ValueError: If the design is rank-deficient (see :func:`fit_ols`).
+        ValueError: If the design is rank-deficient (see :func:`fit_linear`).
     """
     recipe = build_feature_recipe(predictors, categorical, feature_columns).fit(frame)
-    return fit_ols(transform_features(recipe, frame, feature_columns), frame[target]), recipe
+    return fit_linear(transform_features(recipe, frame, feature_columns), frame[target], objective), recipe
 
 
 def train_model(
@@ -220,6 +273,7 @@ def train_model(
     seed: int,
     reserved_size: float,
     test_size: float,
+    objective: str,
 ) -> TrainingResult:
     """Split the data, fit OLS on the train split, then refit on all development rows.
 
@@ -234,6 +288,7 @@ def train_model(
         seed: Random seed for the splits.
         reserved_size: Share of all rows reserved for the quality gate.
         test_size: Share of the development rows used as the test split.
+        objective: Loss the model minimises (``model.objective``), see :func:`fit_linear`.
 
     Returns:
         A :class:`TrainingResult` with the splits, feature design and both models.
@@ -248,12 +303,12 @@ def train_model(
     logger.info("Predictors: %s", feature_columns)
 
     train_split_model, train_preprocessor = fit_model(
-        splits.train, target, predictors, categorical, feature_columns
+        splits.train, target, predictors, categorical, feature_columns, objective
     )
     logger.info("OLS summary (train split):\n%s", train_split_model.summary())
 
     final_model, final_preprocessor = fit_model(
-        splits.development, target, predictors, categorical, feature_columns
+        splits.development, target, predictors, categorical, feature_columns, objective
     )
     logger.info("Final OLS summary (all development rows):\n%s", final_model.summary())
 
@@ -308,10 +363,9 @@ def save_model(
 
     reserved = result.splits.reserved
     loaded = joblib.load(model_path)
-    from_file = predict_ols(loaded["model"], transform_features(loaded["preprocessor"], reserved,
-                                                                result.feature_columns))
-    in_memory = predict_ols(result.final_model, transform_features(result.final_preprocessor, reserved,
-                                                                   result.feature_columns))
+    columns = result.feature_columns
+    from_file = predict_linear(loaded["model"], transform_features(loaded["preprocessor"], reserved, columns))
+    in_memory = predict_linear(result.final_model, transform_features(result.final_preprocessor, reserved, columns))
     if not np.allclose(from_file, in_memory):
         raise ValueError(f"Saved model at {model_path} does not reproduce the fitted model")
     logger.info("Saved model to %s", model_path)
@@ -333,7 +387,7 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = PROJECT_ROOT) -> T
             not reproduce the fitted model.
     """
     cfg = load_config(Path(config_path))
-    require_settings(cfg, [*COLUMN_SETTINGS, *SPLIT_SETTINGS, "paths.processed_data", "paths.model"])
+    require_settings(cfg, [*COLUMN_SETTINGS, *TRAINING_SETTINGS, "paths.processed_data", "paths.model"])
     processed_path = root / cfg["paths"]["processed_data"]
     model_path = root / cfg["paths"]["model"]
     data_cfg = cfg["data"]
@@ -344,7 +398,7 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = PROJECT_ROOT) -> T
         target=data_cfg["target"],
         numeric=data_cfg["numeric"],
         categorical=data_cfg["categorical"],
-        **split_settings(cfg),
+        **training_settings(cfg),
     )
     save_model(
         result,

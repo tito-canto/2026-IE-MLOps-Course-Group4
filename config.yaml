@@ -60,12 +60,18 @@ baseline:
 evaluation:
   # underestimation_rate is the business KPI: share of customers whose actual charges exceed the estimate.
   metrics: ["r2", "mae", "rmse", "underestimation_rate"]
+# Training objective: the loss the model minimises. It must match the quality-gate metric, so
+# training optimises what the business case judges: absolute_error (median regression) for mae,
+# squared_error (OLS) for rmse or r2. main.py warns if the two disagree.
+model:
+  objective: "absolute_error"
 # Go/no-go decision on the reserved sample. mae/rmse pass when value <= threshold,
 # r2 passes when value >= threshold.
-# The model is trained with squared error (OLS) but the business case promises an MAE
-# target, so the gate checks MAE. Threshold = 0.90 * baseline_mae, where baseline_mae
-# = 2423.5 is the similar-customers method on the same reserved sample (see README,
-# "Problem and baseline"). The current OLS model scores ~4035 and fails this gate.
+# The business case promises an MAE target and the model is trained to minimise absolute
+# error (model.objective), so training and the gate optimise the same thing. Threshold =
+# 0.90 * baseline_mae, where baseline_mae = 2423.5 is the similar-customers method on the same
+# reserved sample (see README, "Problem and baseline"). The current model scores ~2776 and
+# fails this gate.
 quality_gate:
   metric: "mae"
   threshold: 2181.2

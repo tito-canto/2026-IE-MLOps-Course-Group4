@@ -6,7 +6,7 @@ Input     Fitted pipeline + new data (DataFrame, same feature columns, no target
 Output    DataFrame with a fixed schema: one "prediction" column, same index as input
 Called by main.py (scores the reserved sample) and the CLI below (writes
           paths.predictions, data/inference/predictions.csv by default)
-Uses      clean_data.coerce_types (same cleaning as training), features.py, train.predict_ols
+Uses      clean_data.coerce_types (same cleaning as training), features.py, train.predict_linear
 
 Why it matters
 - No training here: inference is reused unchanged by the API, so batch and live results match
@@ -31,7 +31,7 @@ import pandas as pd
 
 from src.clean_data import coerce_types
 from src.features import transform_saved_features
-from src.train import predict_ols
+from src.train import predict_linear
 from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.load_data import load_data
 from src.utils import check_output_paths, load_model, run_command, write_csv
@@ -67,7 +67,7 @@ def infer(bundle: Mapping[str, Any], frame: pd.DataFrame) -> pd.DataFrame:
     numeric = [column for column in predictors if column not in categorical]
     clean = coerce_types(frame[predictors], numeric, categorical)
     X = transform_saved_features(bundle, clean)
-    predicted = predict_ols(bundle["model"], X)
+    predicted = predict_linear(bundle["model"], X)
     if predicted.shape != (len(frame),) or not np.isfinite(predicted).all():
         raise ValueError("Model must return one finite prediction per row")
     return pd.DataFrame({"prediction": predicted}, index=frame.index)

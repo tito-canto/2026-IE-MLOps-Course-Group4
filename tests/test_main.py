@@ -1,6 +1,7 @@
 """Exercise the complete pipeline using temporary files."""
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
@@ -18,7 +19,8 @@ def _write_pipeline_inputs(tmp_path: Path, threshold: float) -> Path:
         # Period 5 keeps region independent of sex, children and smoker, so the
         # OLS design has full rank.
         'region': ['north' if i % 5 < 2 else 'south' for i in range(rows)],
-        'charges': [1000 + i * 50 for i in range(rows)],
+        # Seeded noise: an exact or patterned line gives median regression degenerate residuals.
+        'charges': 1000 + 50 * np.arange(rows) + np.random.default_rng(47).normal(0, 200, rows),
     })
     raw = tmp_path / 'raw.csv'
     frame.to_csv(raw, index=False)
@@ -27,7 +29,7 @@ def _write_pipeline_inputs(tmp_path: Path, threshold: float) -> Path:
            'data': {'required_columns': list(frame.columns), 'target': 'charges',
                     'numeric': ['age', 'bmi', 'children'], 'categorical': ['sex', 'smoker', 'region']},
            'validation': {'expected_rows': rows}, 'variables': {'seed': 47},
-           'split': {'reserved_size': 0.10, 'test_size': 0.25},
+           'split': {'reserved_size': 0.10, 'test_size': 0.25}, 'model': {'objective': 'absolute_error'},
            'baseline': {'group_by': ['smoker'], 'bands': {'age': [30, 40, 50], 'bmi': [18.5, 25, 30]}},
            'evaluation': {'metrics': ['mae']},
            'quality_gate': {'metric': 'mae', 'threshold': threshold}}
@@ -99,3 +101,11 @@ def test_main_lists_every_missing_setting(tmp_path: Path, caplog):
         main(['--root', str(tmp_path), '--config', str(config)])
     assert exc.value.code == 1
     assert "missing required settings: ['data.numeric', 'variables.seed']" in caplog.text
+
+
+def test_main_warns_when_training_does_not_optimise_the_gate_metric(tmp_path: Path, caplog):
+    """Training on squared error while the gate judges MAE is logged as a warning."""
+    config = _write_pipeline_inputs(tmp_path, threshold=1e9)
+    _edit_config(config, lambda cfg: cfg['model'].update(objective='squared_error'))
+    main(['--root', str(tmp_path), '--config', str(config)])
+    assert "Training minimises 'squared_error' but the quality gate judges 'mae'" in caplog.text

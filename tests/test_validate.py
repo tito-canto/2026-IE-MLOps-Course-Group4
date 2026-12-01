@@ -235,7 +235,7 @@ def test_validated_data_is_split_and_trained(
     assert splits.development.index.intersection(splits.reserved.index).empty
     X = pd.DataFrame(result.final_preprocessor.transform(splits.reserved),
                      columns=result.feature_columns)
-    assert np.isfinite(train.predict_ols(result.final_model, X)).all()
+    assert np.isfinite(train.predict_linear(result.final_model, X)).all()
 
 
 def test_missing_predictor_allowed_by_validation_is_imputed_in_training(

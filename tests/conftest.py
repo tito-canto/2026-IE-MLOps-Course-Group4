@@ -63,8 +63,8 @@ def schema() -> dict:
 
 @pytest.fixture
 def split_kwargs() -> dict:
-    """Keyword arguments for train_model: the seed and split sizes in ``config.yaml``."""
-    return {"seed": SEED, "reserved_size": 0.10, "test_size": 0.25}
+    """Keyword arguments for train_model: seed, split sizes and objective as in ``config.yaml``."""
+    return {"seed": SEED, "reserved_size": 0.10, "test_size": 0.25, "objective": "absolute_error"}
 
 
 @pytest.fixture
@@ -139,6 +139,7 @@ def project(tmp_path: Path, messy_raw_frame: pd.DataFrame, schema: dict,
         "validation": {"expected_rows": expected_clean_rows},
         "variables": {"seed": SEED},
         "split": {"reserved_size": 0.10, "test_size": 0.25},
+        "model": {"objective": "absolute_error"},
         "baseline": {"group_by": ["smoker"], "bands": {"age": [30, 40, 50], "bmi": [18.5, 25, 30]}},
         "evaluation": {"metrics": ["mae"]},
         "quality_gate": {"metric": "mae", "threshold": 1e9},

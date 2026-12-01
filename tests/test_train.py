@@ -12,14 +12,16 @@ from src.features import prepare_features, select_feature_columns, transform_fea
 from src.infer import infer
 from src.train import (
     fit_model,
-    fit_ols,
+    fit_linear,
     main,
-    predict_ols,
+    objective_mismatch,
+    predict_linear,
     run,
     save_model,
     split_data,
     split_settings,
     train_model,
+    training_settings,
 )
 
 TARGET = "charges"
@@ -28,6 +30,7 @@ CATEGORICAL = ["sex", "smoker", "region"]
 PREDICTORS = NUMERIC + CATEGORICAL
 SEED = 47
 SIZES = {"reserved_size": 0.10, "test_size": 0.25}
+OBJECTIVE = "absolute_error"
 EXPECTED_COLUMNS = [
     "age",
     "bmi",
@@ -70,7 +73,7 @@ def fitted_medians(recipe):
 
 def run_train(df: pd.DataFrame):
     """Train on ``df`` with this module's column roles and seed."""
-    return train_model(df, TARGET, NUMERIC, CATEGORICAL, SEED, **SIZES)
+    return train_model(df, TARGET, NUMERIC, CATEGORICAL, SEED, **SIZES, objective=OBJECTIVE)
 
 
 def test_split_sizes_and_rows_do_not_overlap():
@@ -143,25 +146,25 @@ def test_fit_ols_rejects_a_rank_deficient_design():
     """Two columns that always move together stop training with a clear error."""
     X = pd.DataFrame({"age": [20.0, 30.0, 40.0, 50.0], "age_copy": [40.0, 60.0, 80.0, 100.0]})
     with pytest.raises(ValueError, match=r"rank-deficient \(rank 2 of 3 columns\)"):
-        fit_ols(X, pd.Series([1.0, 2.0, 3.0, 5.0]))
+        fit_linear(X, pd.Series([1.0, 2.0, 3.0, 5.0]), OBJECTIVE)
 
 
 def test_fit_ols_rejects_a_constant_feature():
     """A feature that never varies duplicates the intercept and is rejected."""
     X = pd.DataFrame({"age": [20.0, 30.0, 40.0], "smoker_yes": [0.0, 0.0, 0.0]})
     with pytest.raises(ValueError, match="rank-deficient"):
-        fit_ols(X, pd.Series([1.0, 2.0, 4.0]))
+        fit_linear(X, pd.Series([1.0, 2.0, 4.0]), OBJECTIVE)
 
 
 def test_fit_ols_rejects_mismatched_lengths():
     """Features and target of different lengths are named in the error."""
     with pytest.raises(ValueError, match="3 rows but the target has 2"):
-        fit_ols(pd.DataFrame({"age": [1.0, 2.0, 3.0]}), pd.Series([1.0, 2.0]))
+        fit_linear(pd.DataFrame({"age": [1.0, 2.0, 3.0]}), pd.Series([1.0, 2.0]), OBJECTIVE)
 
 
 def test_fit_recovers_known_coefficients():
     """OLS recovers the coefficients used to generate the data."""
-    model, _ = fit_model(make_clean(), TARGET, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS)
+    model, _ = fit_model(make_clean(), TARGET, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS, OBJECTIVE)
 
     assert model.params["const"] == pytest.approx(1000, abs=20)
     assert model.params["age"] == pytest.approx(250, abs=1)
@@ -174,7 +177,7 @@ def test_imputer_uses_medians_of_the_frame_it_was_fitted_on():
     df = make_clean()
     df.loc[df.index[:5], "bmi"] = np.nan
 
-    model, recipe = fit_model(df, TARGET, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS)
+    model, recipe = fit_model(df, TARGET, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS, OBJECTIVE)
 
     position = EXPECTED_COLUMNS.index("bmi")
     assert fitted_medians(recipe)[position] == pytest.approx(df["bmi"].median())
@@ -247,6 +250,7 @@ def write_project(tmp_path, clean: pd.DataFrame):
         "data": {"target": TARGET, "numeric": NUMERIC, "categorical": CATEGORICAL},
         "variables": {"seed": SEED},
         "split": SIZES,
+        "model": {"objective": OBJECTIVE},
     }
     config_path = tmp_path / "config.yaml"
     config_path.write_text(yaml.safe_dump(cfg))
@@ -276,10 +280,10 @@ def test_run_saves_a_bundle_that_reproduces_predictions(tmp_path):
 
     reserved = result.splits.reserved
     X = transform_features(bundle["preprocessor"], reserved, EXPECTED_COLUMNS)
-    assert np.allclose(predict_ols(bundle["model"], X), predict_ols(result.final_model, X))
+    assert np.allclose(predict_linear(bundle["model"], X), predict_linear(result.final_model, X))
     from src.infer import infer
 
-    np.testing.assert_allclose(infer(bundle, reserved).prediction, predict_ols(result.final_model, X))
+    np.testing.assert_allclose(infer(bundle, reserved).prediction, predict_linear(result.final_model, X))
 
 
 def test_saved_model_does_not_contain_training_rows(tmp_path):
@@ -363,3 +367,50 @@ def test_saved_bundle_scores_like_the_final_model_on_reserved_rows(tmp_path):
         index=reserved.index,
     )
     assert from_bundle == pytest.approx(evaluate(result.final_model, X_reserved, reserved[TARGET]))
+
+
+# ---------- training objective matches the business case ----------
+
+def test_absolute_error_objective_ignores_an_outlier_that_pulls_ols():
+    """Median regression keeps the true slope despite one extreme cost; OLS does not."""
+    X = pd.DataFrame({"age": np.arange(1.0, 21.0)})
+    y = 2 * X["age"] + 1
+    y.iloc[-1] = 1000.0
+    assert fit_linear(X, y, "absolute_error").params["age"] == pytest.approx(2.0, abs=0.01)
+    assert fit_linear(X, y, "squared_error").params["age"] > 10
+
+
+def test_unknown_objective_is_rejected():
+    """An objective name the pipeline does not know is a clear config error."""
+    with pytest.raises(ValueError, match="model.objective must be one of"):
+        fit_linear(pd.DataFrame({"age": [1.0, 2.0, 3.0]}), pd.Series([1.0, 2.0, 3.0]), "huber")
+
+
+def test_training_settings_add_the_objective_to_the_split_settings():
+    """training_settings returns everything train_model needs and validates the objective."""
+    cfg = {"variables": {"seed": 3}, "split": {"reserved_size": 0.2, "test_size": 0.3},
+           "model": {"objective": "absolute_error"}}
+    assert training_settings(cfg) == {"seed": 3, "reserved_size": 0.2, "test_size": 0.3,
+                                      "objective": "absolute_error"}
+    cfg["model"]["objective"] = "huber"
+    with pytest.raises(ValueError, match="model.objective must be one of"):
+        training_settings(cfg)
+
+
+@pytest.mark.parametrize("metric, objective, mismatch", [
+    ("mae", "absolute_error", False), ("mae", "squared_error", True),
+    ("rmse", "squared_error", False), ("r2", "absolute_error", True),
+    ("underestimation_rate", "absolute_error", False),
+])
+def test_objective_mismatch_flags_training_that_ignores_the_gate_metric(metric, objective, mismatch):
+    """A warning is produced only when the objective is not the right one for the gate metric."""
+    cfg = {"quality_gate": {"metric": metric}, "model": {"objective": objective}}
+    assert (objective_mismatch(cfg) is not None) is mismatch
+
+
+def test_project_training_objective_matches_the_quality_gate_metric():
+    """The case judges MAE, so the project's model minimises absolute error."""
+    cfg = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text())
+    assert cfg["quality_gate"]["metric"] == "mae"
+    assert cfg["model"]["objective"] == "absolute_error"
+    assert objective_mismatch(cfg) is None

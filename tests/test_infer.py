@@ -136,3 +136,17 @@ def test_cli_requires_explicit_data():
     with pytest.raises(SystemExit) as exc:
         main([])
     assert exc.value.code == 2
+
+
+def test_single_prediction_meets_the_one_second_response_limit(bundle):
+    """README limit: one prediction in under 1 second (measured: about 7 ms on a laptop)."""
+    import time
+
+    row = pd.DataFrame({"age": [25.], "sex": ["m"]})
+    infer(bundle, row)  # warm-up, as a running service would be
+    durations = []
+    for _ in range(20):
+        start = time.perf_counter()
+        infer(bundle, row)
+        durations.append(time.perf_counter() - start)
+    assert sorted(durations)[len(durations) // 2] < 1.0

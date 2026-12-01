@@ -107,13 +107,13 @@ def test_prediction_report_preserves_rows_and_input():
 
     frame = pd.DataFrame({"charges": [10., 20.]}, index=[8, 3])
     original = frame.copy(deep=True)
-    report = prediction_report(frame, [12., 17.])
+    report = prediction_report(frame, [12., 17.], "charges")
     pd.testing.assert_frame_equal(frame, original)
     assert report.index.tolist() == [8, 3]
     assert report["residual"].tolist() == [-2., 3.]
     assert report["absolute_error"].tolist() == [2., 3.]
     with pytest.raises(ValueError, match="one prediction"):
-        prediction_report(frame, [1.])
+        prediction_report(frame, [1.], "charges")
 
 
 @pytest.mark.parametrize("bundle", [False, True])

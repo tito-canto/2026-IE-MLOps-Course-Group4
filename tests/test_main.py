@@ -23,7 +23,7 @@ def _write_pipeline_inputs(tmp_path: Path, threshold: float) -> Path:
     raw = tmp_path / 'raw.csv'
     frame.to_csv(raw, index=False)
     cfg = {'paths': {'raw_data': 'raw.csv', 'processed_data': 'out/clean.csv',
-                     'model': 'out/model.joblib', 'predictions': 'out'},
+                     'model': 'out/model.joblib', 'predictions': 'out/predictions.csv'},
            'data': {'required_columns': list(frame.columns), 'target': 'charges',
                     'numeric': ['age', 'bmi', 'children'], 'categorical': ['sex', 'smoker', 'region']},
            'validation': {'expected_rows': rows}, 'variables': {'seed': 47},

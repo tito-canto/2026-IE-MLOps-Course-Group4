@@ -5,7 +5,7 @@ Purpose   Turn new, unseen records into predictions with the saved pipeline
 Input     Fitted pipeline + new data (DataFrame, same feature columns, no target)
 Output    DataFrame with a fixed schema: one "prediction" column, same index as input
 Called by main.py (scores the reserved sample) and the CLI below (writes
-          <paths.predictions>/predictions.csv, data/inference/ by default)
+          paths.predictions, data/inference/predictions.csv by default)
 Uses      clean_data.coerce_types (same cleaning as training), features.py, train.predict_ols
 
 Why it matters
@@ -34,7 +34,7 @@ from src.features import transform_saved_features
 from src.train import predict_ols
 from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.load_data import load_data
-from src.utils import check_output_paths, load_model, predictions_path, run_command, write_csv
+from src.utils import check_output_paths, load_model, run_command, write_csv
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +89,7 @@ def run(
         data_path: CSV of new records with every predictor column.
         root: Folder that the relative paths in the config resolve against.
         model_path: Optional model file overriding ``paths.model``.
-        output_path: Optional CSV overriding ``<paths.predictions>/predictions.csv``.
+        output_path: Optional CSV overriding ``paths.predictions``.
 
     Returns:
         The predictions that were written.
@@ -103,7 +103,7 @@ def run(
     require_settings(cfg, ([] if model_path else ["paths.model"])
                      + ([] if output_path else ["paths.predictions"]))
     model_path = model_path or root / cfg["paths"]["model"]
-    output_path = output_path or predictions_path(root, cfg["paths"])
+    output_path = output_path or root / cfg["paths"]["predictions"]
     check_output_paths([output_path], [data_path, model_path, config_path])
     result = infer(load_model(model_path), load_data(data_path))
     write_csv(result, output_path)
@@ -135,7 +135,6 @@ def main(argv: Sequence[str] | None = None) -> pd.DataFrame:
     args = parser.parse_args(argv)
     result = run_command(lambda: run(args.config, args.data, args.root, args.model, args.output),
                          args.config, args.root, logger)
-    print(f"Wrote {len(result)} predictions")
     return result
 
 

@@ -12,7 +12,7 @@ from src.evaluate import enforce_quality_gate, metrics_from_config, scores
 from src.infer import infer
 from src.load_data import audit_data, load_data
 from src.train import SPLIT_SETTINGS, save_model, split_settings, train_model
-from src.utils import check_output_paths, load_model, predictions_path, run_command, write_csv
+from src.utils import check_output_paths, load_model, run_command, write_csv
 from src.validate import validate_data, validation_rules
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ def run(config_path: Path, root: Path = PROJECT_ROOT, raw_path: Path | None = No
     paths, data = cfg['paths'], cfg['data']
     source = raw_path if raw_path is not None else root / paths['raw_data']
     processed_path, model_path = root / paths['processed_data'], root / paths['model']
-    output_path = predictions_path(root, paths)
+    output_path = root / paths['predictions']
     check_output_paths([processed_path, model_path, output_path], [source, config_path])
 
     raw = load_data(source, required_columns=data['required_columns'])

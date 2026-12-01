@@ -87,7 +87,7 @@ def files(tmp_path, bundle):
     data = tmp_path / "new.csv"
     pd.DataFrame({"age": [25., 35.], "sex": ["m", "f"]}).to_csv(data, index=False)
     config = tmp_path / "config.yaml"
-    config.write_text(yaml.safe_dump({"paths": {"model": "model.joblib", "predictions": "output"}}))
+    config.write_text(yaml.safe_dump({"paths": {"model": "model.joblib", "predictions": "output/predictions.csv"}}))
     return model, data, config
 
 
@@ -113,7 +113,7 @@ def test_module_entrypoint_with_overrides(files, tmp_path):
          "--data", str(data), "--model", str(model), "--output", str(output)],
         cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, check=True,
     )
-    assert "Wrote 2 predictions" in completed.stdout
+    assert "Wrote 2 predictions" in completed.stderr
     np.testing.assert_allclose(pd.read_csv(output).prediction, [400., 450.])
 
 

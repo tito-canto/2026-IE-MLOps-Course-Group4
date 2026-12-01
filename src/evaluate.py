@@ -46,6 +46,9 @@ METRICS = {
 DEFAULT_METRICS = ("r2", "mae", "rmse")
 # Whether a smaller ("lower") or larger ("higher") value means a better model.
 GATE_DIRECTIONS = {"r2": "higher", "mae": "lower", "rmse": "lower"}
+# File names written to --output-dir; they are the CLI's output contract, not settings.
+SCORES_FILE = "evaluation_scores.csv"
+PREDICTIONS_REPORT_FILE = "evaluation_predictions.csv"
 
 
 def predict(model: Any, X: pd.DataFrame) -> np.ndarray:
@@ -204,9 +207,7 @@ def enforce_quality_gate(metrics: Mapping[str, float], cfg: Mapping[str, Any]) -
     return summary
 
 
-def prediction_report(
-    frame: pd.DataFrame, predicted: Sequence[float], target: str = "charges"
-) -> pd.DataFrame:
+def prediction_report(frame: pd.DataFrame, predicted: Sequence[float], target: str) -> pd.DataFrame:
     """Build the row-level error report from notebook section 9.
 
     Row-level errors show which customers the model under- or overestimates,
@@ -285,8 +286,8 @@ def run(
     predicted = predict(model, X)
     result = scores(frame[target], predicted, metrics_from_config(cfg))
     if output_dir is not None:
-        write_csv(pd.DataFrame([result]), output_dir / "evaluation_scores.csv")
-        write_csv(prediction_report(frame, predicted, target), output_dir / "evaluation_predictions.csv")
+        write_csv(pd.DataFrame([result]), output_dir / SCORES_FILE)
+        write_csv(prediction_report(frame, predicted, target), output_dir / PREDICTIONS_REPORT_FILE)
     logger.info("Held-out metrics: %s", result)
     return result
 

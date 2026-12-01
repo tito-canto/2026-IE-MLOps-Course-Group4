@@ -1,14 +1,13 @@
 """Shared helpers: pipeline output files and command line error handling."""
 import logging
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, TypeVar
+from typing import Callable, Iterable, TypeVar
 
 import joblib
 import pandas as pd
 
 from src.config import load_config, setup_logging
 
-PREDICTIONS_FILE = "predictions.csv"
 # Errors a user can fix (bad file, bad data, bad config); anything else is a bug and keeps its traceback.
 PIPELINE_ERRORS = (OSError, ValueError, KeyError)
 T = TypeVar("T")
@@ -69,25 +68,6 @@ def run_command(action: Callable[[], T], config_path: Path, root: Path, logger: 
         return action()
 
     return exit_on_error(configured, logger)
-
-
-def predictions_path(root: Path, paths: Mapping[str, Any]) -> Path:
-    """Return where batch predictions are written for a configured project.
-
-    Args:
-        root: Folder that the relative paths in the config resolve against.
-        paths: The ``paths`` section of the config; ``predictions`` names the
-            output folder.
-
-    Returns:
-        ``root / paths["predictions"] / "predictions.csv"``.
-
-    Raises:
-        KeyError: If ``paths`` has no ``predictions`` entry.
-    """
-    if "predictions" not in paths:
-        raise KeyError("Config 'paths' section needs a 'predictions' folder")
-    return Path(root) / paths["predictions"] / PREDICTIONS_FILE
 
 
 def check_output_paths(outputs: Iterable[Path], inputs: Iterable[Path]) -> None:

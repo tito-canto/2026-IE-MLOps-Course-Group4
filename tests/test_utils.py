@@ -11,7 +11,7 @@ from src.infer import infer
 from src.load_data import load_data
 from src.train import save_model, train_model
 from src.utils import (
-    PREDICTIONS_FILE, check_output_paths, exit_on_error, load_model, predictions_path, run_command, write_csv,
+    check_output_paths, exit_on_error, load_model, run_command, write_csv,
 )
 
 
@@ -105,18 +105,6 @@ def test_load_model_bundle_feeds_infer(tmp_path, raw_frame, schema,
 
 
 # ---------- output paths ----------
-
-def test_predictions_path_joins_root_folder_and_file_name(tmp_path):
-    """predictions_path joins the root, configured folder and predictions.csv."""
-    path = predictions_path(tmp_path, {"predictions": "data/inference"})
-    assert path == tmp_path / "data" / "inference" / PREDICTIONS_FILE
-
-
-def test_predictions_path_requires_the_config_entry(tmp_path):
-    """A config without paths.predictions raises a KeyError naming it."""
-    with pytest.raises(KeyError, match="predictions"):
-        predictions_path(tmp_path, {})
-
 
 def test_check_output_paths_accepts_distinct_paths(tmp_path):
     """Distinct outputs that are not inputs pass the check."""

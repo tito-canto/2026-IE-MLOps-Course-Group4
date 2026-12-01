@@ -105,14 +105,16 @@ def test_module_entrypoint_with_overrides(files, tmp_path):
 
 
 @pytest.mark.parametrize("protected", [0, 1, 2])
-def test_cli_does_not_overwrite_inputs(files, protected):
+def test_cli_does_not_overwrite_inputs(files, protected, caplog):
     """The CLI refuses an --output that would overwrite the model, data or config."""
     model, data, config = files
     path = files[protected]
     before = path.read_bytes()
-    with pytest.raises(ValueError, match="must not overwrite"):
+    with pytest.raises(SystemExit) as exc:
         main(["--config", str(config), "--data", str(data),
               "--model", str(model), "--output", str(path)])
+    assert exc.value.code == 1
+    assert "must not overwrite" in caplog.text
     assert path.read_bytes() == before
 
 

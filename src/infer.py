@@ -22,10 +22,10 @@ Run       python -m src.infer --data new_records.csv [--output data/inference/pr
 from __future__ import annotations
 
 import argparse
+import logging
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-import joblib
 import numpy as np
 import pandas as pd
 
@@ -33,7 +33,10 @@ from src.clean_data import coerce_types
 from src.features import transform_saved_features
 from src.train import predict_ols
 from src.config import load_config, require_settings
-from src.utils import check_output_paths, predictions_path, write_csv
+from src.load_data import load_data
+from src.utils import check_output_paths, exit_on_error, load_model, predictions_path, write_csv
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = ROOT / "config.yaml"
@@ -73,11 +76,48 @@ def infer(bundle: Mapping[str, Any], frame: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"prediction": predicted}, index=frame.index)
 
 
+def run(
+    config_path: Path,
+    data_path: Path,
+    root: Path = ROOT,
+    model_path: Path | None = None,
+    output_path: Path | None = None,
+) -> pd.DataFrame:
+    """Predict every row of a CSV with the saved model and write the predictions.
+
+    Only load trusted joblib artifacts.
+
+    Args:
+        config_path: YAML settings file (``paths.model``, ``paths.predictions``).
+        data_path: CSV of new records with every predictor column.
+        root: Folder that the relative paths in the config resolve against.
+        model_path: Optional model file overriding ``paths.model``.
+        output_path: Optional CSV overriding ``<paths.predictions>/predictions.csv``.
+
+    Returns:
+        The predictions that were written.
+
+    Raises:
+        FileNotFoundError: If the config, model or data file does not exist.
+        ValueError: If a required setting is missing, the output would overwrite
+            an input, or inference fails (see :func:`infer`).
+    """
+    cfg = load_config(config_path)
+    require_settings(cfg, ([] if model_path else ["paths.model"])
+                     + ([] if output_path else ["paths.predictions"]))
+    model_path = model_path or root / cfg["paths"]["model"]
+    output_path = output_path or predictions_path(root, cfg["paths"])
+    check_output_paths([output_path], [data_path, model_path, config_path])
+    result = infer(load_model(model_path), load_data(data_path))
+    write_csv(result, output_path)
+    logger.info("Wrote %d predictions to %s", len(result), output_path)
+    return result
+
+
 def main(argv: Sequence[str] | None = None) -> pd.DataFrame:
     """Predict every row of an input CSV from the command line.
 
     Run: ``python -m src.infer --data new_records.csv [--model ...] [--output ...]``.
-    Only load trusted joblib artifacts.
 
     Args:
         argv: Command line arguments; ``None`` reads them from ``sys.argv``.
@@ -86,8 +126,8 @@ def main(argv: Sequence[str] | None = None) -> pd.DataFrame:
         The predictions, also written to the output CSV.
 
     Raises:
-        ValueError: If the output path would overwrite an input, or inference fails.
-        FileNotFoundError: If the config, model or data file does not exist.
+        SystemExit: With code 2 for bad arguments, or code 1 if a file is
+            missing, the output would overwrite an input or inference fails.
     """
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
@@ -96,16 +136,10 @@ def main(argv: Sequence[str] | None = None) -> pd.DataFrame:
     parser.add_argument("--model", type=Path, help="Override the configured model path")
     parser.add_argument("--output", type=Path, help="Override the prediction CSV path")
     args = parser.parse_args(argv)
-    cfg = load_config(args.config)
-    require_settings(cfg, ([] if args.model else ["paths.model"])
-                     + ([] if args.output else ["paths.predictions"]))
-    model_path = args.model or args.root / cfg["paths"]["model"]
-    output_path = args.output or predictions_path(args.root, cfg["paths"])
-    check_output_paths([output_path], [args.data, model_path, args.config])
-    bundle = joblib.load(model_path)
-    result = infer(bundle, pd.read_csv(args.data))
-    write_csv(result, output_path)
-    print(f"Wrote {len(result)} predictions to {output_path}")
+    result = exit_on_error(
+        lambda: run(args.config, args.data, args.root, args.model, args.output), logger
+    )
+    print(f"Wrote {len(result)} predictions")
     return result
 
 

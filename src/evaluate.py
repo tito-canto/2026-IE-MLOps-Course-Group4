@@ -21,17 +21,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-import joblib
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
+from src.config import load_config, require_settings
 from src.features import transform_saved_features
+from src.load_data import load_data
+from src.utils import exit_on_error, load_model, write_csv
+
+logger = logging.getLogger(__name__)
+ROOT = Path(__file__).resolve().parent.parent
 
 METRICS = {
     "r2": r2_score,
@@ -229,54 +235,85 @@ def prediction_report(
     return report
 
 
+def run(
+    config_path: Path,
+    data_path: Path,
+    model_path: Path | None = None,
+    output_dir: Path | None = None,
+) -> dict[str, float]:
+    """Score a saved model on a held-out CSV, optionally exporting the results.
+
+    Notebook bundles receive their saved encoding and imputation; ordinary
+    fitted pipelines receive the raw predictor columns. No preprocessing is
+    fitted here. Only load trusted joblib artifacts.
+
+    Args:
+        config_path: YAML settings file (``paths.model``, ``evaluation.metrics``;
+            ``data.target`` for models that are not bundles).
+        data_path: Held-out CSV including the target column; never training data.
+        model_path: Optional model file overriding ``paths.model``.
+        output_dir: Optional folder for ``evaluation_scores.csv`` and
+            ``evaluation_predictions.csv``.
+
+    Returns:
+        ``{metric_name: value}`` for the held-out rows.
+
+    Raises:
+        FileNotFoundError: If the config, model or data file does not exist.
+        ValueError: If a required setting is missing, the data has no target
+            column, or scoring fails (see :func:`scores`).
+        KeyError: If the data lacks a predictor column.
+    """
+    cfg = load_config(config_path)
+    require_settings(cfg, [] if model_path else ["paths.model"])
+    artifact = load_model(model_path or ROOT / cfg["paths"]["model"])
+    if isinstance(artifact, dict):
+        target, model = artifact["target"], artifact["model"]
+    else:
+        require_settings(cfg, ["data.target"])
+        target, model = cfg["data"]["target"], artifact
+
+    frame = load_data(data_path)
+    if target not in frame.columns:
+        raise ValueError(
+            f"Held-out data {data_path} has no target column {target!r}; "
+            "evaluation needs the actual values to score against"
+        )
+    if isinstance(artifact, dict):
+        X = transform_saved_features(artifact, frame)
+    else:
+        X = frame.drop(columns=[target])
+    predicted = predict(model, X)
+    result = scores(frame[target], predicted, metrics_from_config(cfg))
+    if output_dir is not None:
+        write_csv(pd.DataFrame([result]), output_dir / "evaluation_scores.csv")
+        write_csv(prediction_report(frame, predicted, target), output_dir / "evaluation_predictions.csv")
+    logger.info("Held-out metrics: %s", result)
+    return result
+
+
 def main(argv: Sequence[str] | None = None) -> dict[str, float]:
     """Evaluate a saved model on an explicitly supplied held-out CSV.
 
-    Run: python -m src.evaluate --data held_out.csv [--model model.joblib]
-    Notebook bundles receive their saved encoding and imputation; ordinary
-    fitted pipelines receive raw predictor columns. No preprocessing is fitted.
-    Only load trusted joblib artifacts.
+    Run: ``python -m src.evaluate --data held_out.csv [--model model.joblib] [--output-dir out]``.
 
     Args:
         argv: Command line arguments; ``None`` reads them from ``sys.argv``.
 
     Returns:
-        ``{metric_name: value}``, also printed as JSON. With ``--output-dir``,
-        scores and row-level predictions are written as CSVs.
+        ``{metric_name: value}``, also printed as JSON on standard output.
 
     Raises:
-        FileNotFoundError: If the config, model or data file does not exist.
-        KeyError: If the data lacks the target or a predictor column.
-        ValueError: If scoring fails (see :func:`scores`).
+        SystemExit: With code 2 for bad arguments, or code 1 if a file is
+            missing, the data is unusable or a setting is missing.
     """
-    from src.config import load_config
-
-    root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("--config", type=Path, default=root / "config.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "config.yaml")
     parser.add_argument("--data", type=Path, required=True, help="Held-out CSV; never training data")
     parser.add_argument("--model", type=Path, help="Trusted joblib model or notebook bundle")
     parser.add_argument("--output-dir", type=Path, help="Optionally save metrics and prediction CSVs")
     args = parser.parse_args(argv)
-    cfg = load_config(args.config)
-    artifact = joblib.load(args.model or root / cfg["paths"]["model"])
-    frame = pd.read_csv(args.data)
-    if isinstance(artifact, dict):
-        target = artifact["target"]
-        X = transform_saved_features(artifact, frame)
-        model = artifact["model"]
-    else:
-        target = cfg.get("data", {}).get("target", "charges")
-        X = frame.drop(columns=[target])
-        model = artifact
-    predicted = predict(model, X)
-    result = scores(frame[target], predicted, metrics_from_config(cfg))
-    if args.output_dir is not None:
-        args.output_dir.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame([result]).to_csv(args.output_dir / "evaluation_scores.csv", index=False)
-        prediction_report(frame, predicted, target).to_csv(
-            args.output_dir / "evaluation_predictions.csv", index=False,
-        )
+    result = exit_on_error(lambda: run(args.config, args.data, args.model, args.output_dir), logger)
     print(json.dumps(result, allow_nan=False))
     return result
 

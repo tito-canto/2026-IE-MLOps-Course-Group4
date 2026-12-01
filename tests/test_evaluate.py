@@ -150,7 +150,7 @@ def test_cli_saved_models_and_exports(tmp_path, capsys, bundle, export):
     data_path = tmp_path / "held_out.csv"
     held_out.to_csv(data_path, index=False)
     cfg_path = tmp_path / "config.yaml"
-    cfg_path.write_text(yaml.safe_dump({"paths": {"model": str(model_path)},
+    cfg_path.write_text(yaml.safe_dump({"paths": {"model": str(model_path)}, "data": {"target": "charges"},
                                         "evaluation": {"metrics": ["mae", "rmse"]}}))
     output = tmp_path / "reports"
     args = ["--config", str(cfg_path), "--data", str(data_path)]
@@ -249,3 +249,41 @@ def test_gate_metric_must_be_one_the_evaluation_computed(reserved_metrics):
     cfg = {"quality_gate": {"metric": "r2", "threshold": 0.5}}
     with pytest.raises(ValueError, match="not computed"):
         enforce_quality_gate({"mae": reserved_metrics["mae"]}, cfg)
+
+
+# ---------- run(): held-out data checks and CLI errors ----------
+
+@pytest.fixture
+def saved_regression(tmp_path):
+    """Save a plain scikit-learn model and a config naming the target; return both paths."""
+    import joblib
+    import yaml
+
+    model_path = tmp_path / "model.joblib"
+    joblib.dump(LinearRegression().fit(pd.DataFrame({"age": [1.0, 2.0, 3.0]}), [10.0, 20.0, 30.0]),
+                model_path)
+    config = tmp_path / "config.yaml"
+    config.write_text(yaml.safe_dump({"paths": {"model": str(model_path)}, "data": {"target": "charges"}}))
+    return model_path, config
+
+
+def test_run_rejects_held_out_data_without_the_target(saved_regression, tmp_path):
+    """Held-out rows with no target column are rejected with the column named."""
+    from src.evaluate import run
+
+    _, config = saved_regression
+    data = tmp_path / "no_target.csv"
+    pd.DataFrame({"age": [4.0]}).to_csv(data, index=False)
+    with pytest.raises(ValueError, match="has no target column 'charges'"):
+        run(config, data)
+
+
+def test_cli_exits_cleanly_when_the_held_out_file_is_missing(saved_regression, tmp_path, caplog):
+    """A missing --data file ends with exit code 1 and a clear message, not a traceback."""
+    from src.evaluate import main
+
+    _, config = saved_regression
+    with pytest.raises(SystemExit) as exc:
+        main(["--config", str(config), "--data", str(tmp_path / "missing.csv")])
+    assert exc.value.code == 1
+    assert "not found" in caplog.text

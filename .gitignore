@@ -43,3 +43,6 @@ models/**
 reports/**
 !reports/
 !reports/README.md
+logs/**
+!logs/
+!logs/README.md

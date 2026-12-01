@@ -13,7 +13,7 @@ Why it matters
 - Same input always gives the same output, so it is safe to rerun
 - Report how many rows were dropped: a sudden jump signals an upstream problem
 
-Tests     tests/test_data_clean.py (stage 2)
+Tests     tests/test_clean_data.py (stage 2)
 
 Extracted from notebooks/Insurance_Single_OLS_Adapted.ipynb, section 3 "Conservative cleaning":
 - numeric columns (and the target) are coerced to numbers; unparseable values become NaN

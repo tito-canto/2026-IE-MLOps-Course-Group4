@@ -35,6 +35,8 @@ from typing import Sequence
 import pandas as pd
 
 from src.config import load_config
+from src.load_data import load_data
+from src.utils import write_csv
 
 logger = logging.getLogger(__name__)
 
@@ -123,14 +125,16 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = ROOT) -> pd.DataFr
 
     Raises:
         FileNotFoundError: If the config or raw CSV does not exist.
-        KeyError: If the config or the raw data lacks a required key or column.
+        IsADirectoryError: If the raw data path is a folder.
+        ValueError: If the raw CSV is empty or lacks a ``data.required_columns`` column.
+        KeyError: If the config lacks a required key or the data a cleaning column.
     """
     cfg = load_config(Path(config_path))
     raw_path = root / cfg["paths"]["raw_data"]
     processed_path = root / cfg["paths"]["processed_data"]
     data_cfg = cfg["data"]
 
-    df = pd.read_csv(raw_path)
+    df = load_data(raw_path, required_columns=data_cfg.get("required_columns"))
     clean = clean_data(
         df,
         target=data_cfg["target"],
@@ -138,8 +142,7 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = ROOT) -> pd.DataFr
         categorical=data_cfg["categorical"],
     )
 
-    processed_path.parent.mkdir(parents=True, exist_ok=True)
-    clean.to_csv(processed_path, index=False)
+    write_csv(clean, processed_path)
     logger.info("Wrote %d clean rows to %s", len(clean), processed_path)
     return clean
 

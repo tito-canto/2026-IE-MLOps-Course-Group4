@@ -179,3 +179,19 @@ def test_validate_run_fails_when_cleaning_drops_unexpected_rows(project):
 
     with pytest.raises(ValueError, match="Expected"):
         validate.run(project, root=project.parent)
+
+
+def test_run_rejects_an_empty_raw_file_with_load_data_message(tmp_path):
+    config_path = write_project(tmp_path, make_raw())
+    (tmp_path / "data" / "raw" / "insurance.csv").write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="Raw data file is empty"):
+        run(config_path, root=tmp_path)
+
+
+def test_run_checks_configured_required_columns(tmp_path):
+    config_path = write_project(tmp_path, make_raw())
+    cfg = yaml.safe_load(config_path.read_text())
+    cfg["data"]["required_columns"] = ["age", "policy_id"]
+    config_path.write_text(yaml.safe_dump(cfg))
+    with pytest.raises(ValueError, match="policy_id"):
+        run(config_path, root=tmp_path)

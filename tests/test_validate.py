@@ -9,8 +9,9 @@ import yaml
 import numpy as np
 
 from src import clean_data, train
+from src.config import DEFAULT_CONFIG_PATH
 from src.validate import (
-    DEFAULT_CONFIG_PATH, category_errors, main, range_errors, run, validate_data, validation_rules,
+    category_errors, main, range_errors, run, validate_data, validation_rules,
 )
 
 TARGET = "charges"

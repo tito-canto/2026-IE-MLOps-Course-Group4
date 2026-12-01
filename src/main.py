@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Sequence
 
 from src.clean_data import clean_data
-from src.config import COLUMN_SETTINGS, load_config, require_settings, setup_logging
+from src.config import COLUMN_SETTINGS, DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings, setup_logging
 from src.evaluate import enforce_quality_gate, metrics_from_config, scores
 from src.infer import infer
 from src.load_data import audit_data, load_data
@@ -15,11 +15,10 @@ from src.train import save_model, train_model
 from src.utils import check_output_paths, exit_on_error, load_model, predictions_path, write_csv
 from src.validate import validate_data, validation_rules
 
-ROOT = Path(__file__).resolve().parent.parent
 logger = logging.getLogger(__name__)
 
 
-def run(config_path: Path, root: Path = ROOT, raw_path: Path | None = None) -> dict[str, float]:
+def run(config_path: Path, root: Path = PROJECT_ROOT, raw_path: Path | None = None) -> dict[str, float]:
     """Train on development data, score the reserved sample and apply the quality gate.
 
     Args:
@@ -78,8 +77,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             model fails the quality gate.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, default=ROOT / 'config.yaml')
-    parser.add_argument('--root', type=Path, default=ROOT)
+    parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG_PATH)
+    parser.add_argument('--root', type=Path, default=PROJECT_ROOT)
     parser.add_argument('--data', type=Path, help='Override the configured raw CSV path')
     args = parser.parse_args(argv)
 

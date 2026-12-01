@@ -36,13 +36,10 @@ from typing import Any, Mapping, Sequence
 
 import pandas as pd
 
-from src.config import load_config, require_settings
+from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.utils import exit_on_error
 
 logger = logging.getLogger(__name__)
-
-ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CONFIG_PATH = ROOT / "config.yaml"
 
 
 def range_errors(df: pd.DataFrame, ranges: Mapping[str, Sequence[float | None]]) -> list[str]:
@@ -200,7 +197,7 @@ def validate_data(
     return True
 
 
-def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = ROOT) -> bool:
+def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = PROJECT_ROOT) -> bool:
     """Validate the configured processed CSV.
 
     Args:
@@ -248,7 +245,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Validate the processed insurance dataset.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument(
-        "--root", type=Path, default=ROOT, help="Base folder for the paths in the config"
+        "--root", type=Path, default=PROJECT_ROOT, help="Base folder for the paths in the config"
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")

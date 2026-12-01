@@ -44,14 +44,12 @@ from sklearn.impute import SimpleImputer
 from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
 
-from src.config import COLUMN_SETTINGS, load_config, require_settings
+from src.config import COLUMN_SETTINGS, DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.features import build_feature_recipe, prepare_features, select_feature_columns
 from src.utils import exit_on_error
 
 logger = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CONFIG_PATH = ROOT / "config.yaml"
 
 RESERVED_SIZE = 0.10  # share of all rows set aside as the final reserved sample
 TEST_SIZE = 0.25  # share of the development rows used as the test split
@@ -333,7 +331,7 @@ def save_model(
     logger.info("Saved model to %s", model_path)
 
 
-def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = ROOT) -> TrainingResult:
+def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = PROJECT_ROOT) -> TrainingResult:
     """Train on the configured processed CSV and save the model bundle.
 
     Args:
@@ -389,7 +387,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Train the insurance charges OLS model.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument(
-        "--root", type=Path, default=ROOT, help="Base folder for the paths in the config"
+        "--root", type=Path, default=PROJECT_ROOT, help="Base folder for the paths in the config"
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")

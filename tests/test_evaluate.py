@@ -5,11 +5,11 @@ import pytest
 import statsmodels.api as sm
 from sklearn.linear_model import LinearRegression
 
-from src.config import load_config
+from src.config import DEFAULT_CONFIG_PATH, load_config
 from src.evaluate import (
     DEFAULT_METRICS, check_quality_gate, enforce_quality_gate, evaluate, metrics_from_config, predict, scores,
 )
-from src.clean_data import DEFAULT_CONFIG_PATH, clean_data
+from src.clean_data import clean_data
 from src.train import train_model
 
 

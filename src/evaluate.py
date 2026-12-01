@@ -31,13 +31,12 @@ import statsmodels.api as sm
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
-from src.config import load_config, require_settings
+from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.features import transform_saved_features
 from src.load_data import load_data
 from src.utils import exit_on_error, load_model, write_csv
 
 logger = logging.getLogger(__name__)
-ROOT = Path(__file__).resolve().parent.parent
 
 METRICS = {
     "r2": r2_score,
@@ -266,7 +265,7 @@ def run(
     """
     cfg = load_config(config_path)
     require_settings(cfg, [] if model_path else ["paths.model"])
-    artifact = load_model(model_path or ROOT / cfg["paths"]["model"])
+    artifact = load_model(model_path or PROJECT_ROOT / cfg["paths"]["model"])
     if isinstance(artifact, dict):
         target, model = artifact["target"], artifact["model"]
     else:
@@ -308,7 +307,7 @@ def main(argv: Sequence[str] | None = None) -> dict[str, float]:
             missing, the data is unusable or a setting is missing.
     """
     parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("--config", type=Path, default=ROOT / "config.yaml")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--data", type=Path, required=True, help="Held-out CSV; never training data")
     parser.add_argument("--model", type=Path, help="Trusted joblib model or notebook bundle")
     parser.add_argument("--output-dir", type=Path, help="Optionally save metrics and prediction CSVs")

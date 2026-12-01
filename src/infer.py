@@ -32,14 +32,11 @@ import pandas as pd
 from src.clean_data import coerce_types
 from src.features import transform_saved_features
 from src.train import predict_ols
-from src.config import load_config, require_settings
+from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.load_data import load_data
 from src.utils import check_output_paths, exit_on_error, load_model, predictions_path, write_csv
 
 logger = logging.getLogger(__name__)
-
-ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CONFIG_PATH = ROOT / "config.yaml"
 
 
 def infer(bundle: Mapping[str, Any], frame: pd.DataFrame) -> pd.DataFrame:
@@ -79,7 +76,7 @@ def infer(bundle: Mapping[str, Any], frame: pd.DataFrame) -> pd.DataFrame:
 def run(
     config_path: Path,
     data_path: Path,
-    root: Path = ROOT,
+    root: Path = PROJECT_ROOT,
     model_path: Path | None = None,
     output_path: Path | None = None,
 ) -> pd.DataFrame:
@@ -131,7 +128,7 @@ def main(argv: Sequence[str] | None = None) -> pd.DataFrame:
     """
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
-    parser.add_argument("--root", type=Path, default=ROOT, help="Base folder for config paths")
+    parser.add_argument("--root", type=Path, default=PROJECT_ROOT, help="Base folder for config paths")
     parser.add_argument("--data", type=Path, required=True, help="CSV of new predictor rows")
     parser.add_argument("--model", type=Path, help="Override the configured model path")
     parser.add_argument("--output", type=Path, help="Override the prediction CSV path")

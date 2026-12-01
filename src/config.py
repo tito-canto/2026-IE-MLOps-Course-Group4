@@ -5,6 +5,9 @@ from typing import Any, Iterable, Mapping
 
 import yaml
 
+# The repository root; relative paths in config.yaml resolve against it by default.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 DEFAULT_LOG_LEVEL = "INFO"
 

@@ -6,10 +6,10 @@ import pandas.testing as pdt
 import pytest
 import yaml
 
+from src.config import DEFAULT_CONFIG_PATH
 from src.evaluate import evaluate, scores
 from src.infer import infer
 from src.train import (
-    DEFAULT_CONFIG_PATH,
     fit_model,
     fit_ols,
     main,

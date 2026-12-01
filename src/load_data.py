@@ -25,13 +25,10 @@ from typing import Sequence
 
 import pandas as pd
 
-from src.config import load_config, require_settings
+from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.utils import exit_on_error
 
 logger = logging.getLogger(__name__)
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 
 
 def load_data(path: Path, required_columns: list[str] | None = None) -> pd.DataFrame:

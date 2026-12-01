@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 from src import validate
+from src.config import DEFAULT_CONFIG_PATH
 from src.clean_data import clean_data, coerce_types, main, run
 
 TARGET = "charges"
@@ -160,8 +161,6 @@ def test_main_cli(tmp_path):
 
 def test_repo_config_has_cleaning_settings():
     """The project config names the target and splits every feature into numeric or categorical."""
-    from src.clean_data import DEFAULT_CONFIG_PATH
-
     cfg = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text())
     data = cfg["data"]
     assert data["target"] == TARGET

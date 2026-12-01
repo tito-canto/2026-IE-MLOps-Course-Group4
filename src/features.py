@@ -114,6 +114,16 @@ class NotebookEncoder(TransformerMixin, BaseEstimator):
     """
 
     def __init__(self, predictors: Sequence[str], categorical: Sequence[str], feature_columns: Sequence[str]):
+        """Store the frozen design; scikit-learn requires ``__init__`` to do nothing else.
+
+        Args:
+            predictors: Predictor columns, numeric and categorical.
+            categorical: Subset of ``predictors`` that are categorical.
+            feature_columns: Frozen column order from :func:`select_feature_columns`.
+
+        Returns:
+            None.
+        """
         self.predictors = predictors
         self.categorical = categorical
         self.feature_columns = feature_columns

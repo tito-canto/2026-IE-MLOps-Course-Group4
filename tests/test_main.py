@@ -15,7 +15,10 @@ def _write_pipeline_inputs(tmp_path: Path, threshold: float) -> Path:
         'age': range(20, 20 + rows), 'sex': ['female', 'male'] * 40,
         'bmi': [20 + i % 13 for i in range(rows)], 'children': [i % 4 for i in range(rows)],
         'smoker': ['yes' if i % 3 == 0 else 'no' for i in range(rows)],
-        'region': ['north', 'south'] * 40, 'charges': [1000 + i * 50 for i in range(rows)],
+        # Period 5 keeps region independent of sex, children and smoker, so the
+        # OLS design has full rank.
+        'region': ['north' if i % 5 < 2 else 'south' for i in range(rows)],
+        'charges': [1000 + i * 50 for i in range(rows)],
     })
     raw = tmp_path / 'raw.csv'
     frame.to_csv(raw, index=False)

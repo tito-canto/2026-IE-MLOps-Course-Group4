@@ -6,7 +6,8 @@ from typing import Callable, Iterable, TypeVar
 import joblib
 import pandas as pd
 
-from src.config import load_config, setup_logging
+from src.config import load_config
+from src.logging import setup_logging
 
 # Errors a user can fix (bad file, bad data, bad config); anything else is a bug and keeps its traceback.
 PIPELINE_ERRORS = (OSError, ValueError, KeyError)

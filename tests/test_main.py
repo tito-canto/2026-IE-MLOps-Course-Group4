@@ -109,3 +109,15 @@ def test_main_warns_when_training_does_not_optimise_the_gate_metric(tmp_path: Pa
     _edit_config(config, lambda cfg: cfg['model'].update(objective='squared_error'))
     main(['--root', str(tmp_path), '--config', str(config)])
     assert "Training minimises 'squared_error' but the quality gate judges 'mae'" in caplog.text
+
+
+def test_main_configures_logging_from_config_and_appends_each_run(tmp_path: Path):
+    """main.py applies config.yaml's logging; two runs append to one file with every module's messages."""
+    config = _write_pipeline_inputs(tmp_path, threshold=1e9)
+    _edit_config(config, lambda cfg: cfg.update(logging={'level': 'INFO', 'log_file': 'logs/pipeline.log'}))
+    for _ in range(2):
+        main(['--root', str(tmp_path), '--config', str(config)])
+    text = (tmp_path / 'logs' / 'pipeline.log').read_text(encoding='utf-8')
+    assert text.count('INFO __main__: Quality gate passed') + text.count('INFO src.main: Quality gate passed') == 2
+    for module in ('src.load_data', 'src.clean_data', 'src.validate', 'src.train'):
+        assert f' {module}: ' in text, module

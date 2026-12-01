@@ -77,8 +77,11 @@ Predictions from this command are held-out evaluation predictions. For new recor
 `python -m src.infer --data <new-records.csv>`. Each step can also run on its own:
 `python -m src.load_data`, `src.clean_data`, `src.validate`, `src.train`, `src.baseline` and
 `python -m src.evaluate --data <held-out.csv>`. Raw data and generated outputs remain untracked.
-Every command logs to the console and appends to `logs/pipeline.log` (level and file are set
-in the `logging` section of `config.yaml`; the log file is git-ignored).
+Every command logs to the console and appends to `logs/pipeline.log` (never overwrites it).
+Logging is set up once by `src/logging.py`, called from `main.py` (and from each stage's own
+command), with the level, file and format from the `logging` section of `config.yaml`; every
+module gets its logger with `logging.getLogger(__name__)`, so its messages share those settings
+and are tagged with the module name. The log file is git-ignored.
 
 `src/features.py` defines the shared feature recipe. Training selects the categorical
 reference levels on the training split, fits median imputation on the appropriate fit

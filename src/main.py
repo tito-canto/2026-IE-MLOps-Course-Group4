@@ -13,7 +13,8 @@ from src.evaluate import enforce_quality_gate, metrics_from_config, scores
 from src.infer import infer
 from src.load_data import audit_data, load_data
 from src.train import TRAINING_SETTINGS, objective_mismatch, save_model, train_model, training_settings
-from src.utils import check_output_paths, load_model, run_command, write_csv
+from src.logging import setup_logging
+from src.utils import check_output_paths, exit_on_error, load_model, write_csv
 from src.validate import validate_data, validation_rules
 
 logger = logging.getLogger(__name__)
@@ -91,7 +92,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument('--data', type=Path, help='Override the configured raw CSV path')
     args = parser.parse_args(argv)
 
-    run_command(lambda: run(args.config, args.root, args.data), args.config, args.root, logger)
+    def configure_and_run() -> dict[str, float]:
+        """Configure logging from config.yaml, then run every stage.
+
+        Returns:
+            Reserved-sample metrics from :func:`run`.
+        """
+        setup_logging(load_config(args.config), args.root)
+        return run(args.config, args.root, args.data)
+
+    exit_on_error(configure_and_run, logger)
 
 
 if __name__ == '__main__':

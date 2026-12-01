@@ -160,7 +160,7 @@ def predict_ols(model, X: pd.DataFrame) -> np.ndarray:
     Raises:
         ValueError: If ``X`` does not match the fitted design.
     """
-    return np.asarray(model.predict(sm.add_constant(X, has_constant="add")))
+    return np.asarray(model.predict(sm.add_constant(X, has_constant="add")), dtype=float)
 
 
 def fit_model(

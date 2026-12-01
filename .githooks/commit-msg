@@ -1,0 +1,33 @@
+#!/bin/sh
+# commit-msg  [Records who implemented each commit]
+# Purpose   Append "Implemented-by: <name> <email>" from the committer's git config
+# Enable    git config core.hooksPath .githooks   (once per clone)
+# Skips     messages that already carry the trailer, and empty (aborted) messages
+
+msg_file="$1"
+
+if [ -z "$msg_file" ] || [ ! -f "$msg_file" ]; then
+    echo "commit-msg: expected the commit message file as the first argument." >&2
+    exit 1
+fi
+
+# Empty message: let git abort the commit as usual instead of committing a bare trailer.
+if ! grep -v '^#' "$msg_file" | grep -q '[^[:space:]]'; then
+    exit 0
+fi
+
+# A trailer written by hand (for example on pair work) wins.
+if grep -qi '^Implemented-by:' "$msg_file"; then
+    exit 0
+fi
+
+name=$(git config user.name)
+email=$(git config user.email)
+if [ -z "$name" ] || [ -z "$email" ]; then
+    echo "commit-msg: git user.name and user.email must be set to record who implemented this commit." >&2
+    echo "  git config user.name \"Your Name\"" >&2
+    echo "  git config user.email \"the email on your GitHub account\"" >&2
+    exit 1
+fi
+
+git interpret-trailers --in-place --trailer "Implemented-by: $name <$email>" "$msg_file"

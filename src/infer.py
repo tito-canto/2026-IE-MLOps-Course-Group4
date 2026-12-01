@@ -27,6 +27,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
+from src.clean_data import coerce_types
 from src.features import transform_saved_features
 from src.train import predict_ols
 from src.config import load_config
@@ -58,12 +59,10 @@ def infer(bundle: Mapping[str, Any], frame: pd.DataFrame) -> pd.DataFrame:
         raise ValueError(f"Missing required predictors: {missing}")
     if frame.empty:
         raise ValueError("Cannot infer on an empty dataset")
-    clean = frame[list(bundle["predictors"])].copy()
-    for column in bundle["predictors"]:
-        if column in bundle["categorical"]:
-            clean[column] = clean[column].astype("string").str.strip().str.lower()
-        else:
-            clean[column] = pd.to_numeric(clean[column], errors="coerce")
+    predictors = list(bundle["predictors"])
+    categorical = list(bundle["categorical"])
+    numeric = [column for column in predictors if column not in categorical]
+    clean = coerce_types(frame[predictors], numeric, categorical)
     X = transform_saved_features(bundle, clean)
     predicted = predict_ols(bundle["model"], X)
     if predicted.shape != (len(frame),) or not np.isfinite(predicted).all():

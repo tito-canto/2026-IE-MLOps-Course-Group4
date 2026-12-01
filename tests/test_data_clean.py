@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from src import validate
-from src.clean_data import clean_data, main, run
+from src.clean_data import clean_data, coerce_types, main, run
 
 TARGET = "charges"
 NUMERIC = ["age", "bmi", "children"]
@@ -93,6 +93,20 @@ def test_duplicates_and_extra_columns_are_kept():
 def test_missing_required_column_raises():
     with pytest.raises(KeyError, match="smoker"):
         run_clean(make_raw().drop(columns="smoker"))
+
+
+def test_coerce_types_formats_columns_without_dropping_rows():
+    raw = make_raw()
+    coerced = coerce_types(raw, NUMERIC, CATEGORICAL)
+    assert len(coerced) == len(raw)
+    assert coerced["sex"].tolist()[:3] == ["female", "male", "male"]
+    assert pd.isna(coerced.loc[2, "age"])
+    assert coerced["charges"].tolist() == raw["charges"].tolist()
+
+
+def test_coerce_types_lists_every_missing_column():
+    with pytest.raises(KeyError, match=r"\['bmi', 'smoker'\]"):
+        coerce_types(make_raw().drop(columns=["bmi", "smoker"]), NUMERIC, CATEGORICAL)
 
 
 def write_project(tmp_path, raw: pd.DataFrame):

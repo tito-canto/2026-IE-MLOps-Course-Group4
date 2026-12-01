@@ -42,6 +42,39 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = ROOT / "config.yaml"
 
 
+def coerce_types(
+    df: pd.DataFrame, numeric: Sequence[str], categorical: Sequence[str]
+) -> pd.DataFrame:
+    """Coerce numeric columns to numbers and normalise categorical text.
+
+    These are the stateless rules shared by training (:func:`clean_data`) and
+    inference (:func:`src.infer.infer`), so both see identically formatted
+    inputs. Unparseable numbers become NaN; categorical text is stripped and
+    lower-cased.
+
+    Args:
+        df: Data containing every numeric and categorical column; never modified.
+        numeric: Columns to coerce with :func:`pandas.to_numeric`.
+        categorical: Columns to strip and lower-case.
+
+    Returns:
+        A copy of ``df`` with the coerced columns; other columns are unchanged.
+
+    Raises:
+        KeyError: If any numeric or categorical column is missing, listing them all.
+    """
+    missing = [col for col in list(numeric) + list(categorical) if col not in df.columns]
+    if missing:
+        raise KeyError(f"Missing required columns: {missing}")
+
+    coerced = df.copy()
+    for col in numeric:
+        coerced[col] = pd.to_numeric(coerced[col], errors="coerce")
+    for col in categorical:
+        coerced[col] = coerced[col].astype("string").str.strip().str.lower()
+    return coerced
+
+
 def clean_data(
     df: pd.DataFrame,
     target: str,
@@ -51,9 +84,10 @@ def clean_data(
     """Apply the notebook's stateless cleaning and return a new DataFrame.
 
     Numeric columns and the target are coerced to numbers (unparseable values
-    become NaN), categorical text is stripped and lower-cased, and rows without
-    a target are dropped. Nothing is learned from the data, so the same rules
-    are safe for training and for live requests.
+    become NaN), categorical text is stripped and lower-cased (see
+    :func:`coerce_types`), and rows without a target are dropped. Nothing is
+    learned from the data, so the same rules are safe for training and for
+    live requests.
 
     Args:
         df: Raw data; it is never modified.
@@ -67,16 +101,7 @@ def clean_data(
     Raises:
         KeyError: If any target, numeric or categorical column is missing.
     """
-    required = list(numeric) + list(categorical) + [target]
-    missing = [col for col in required if col not in df.columns]
-    if missing:
-        raise KeyError(f"Missing required columns: {missing}")
-
-    clean = df.copy()
-    for col in list(numeric) + [target]:
-        clean[col] = pd.to_numeric(clean[col], errors="coerce")
-    for col in categorical:
-        clean[col] = clean[col].astype("string").str.strip().str.lower()
+    clean = coerce_types(df, list(numeric) + [target], categorical)
 
     rows_before = len(clean)
     clean = clean.dropna(subset=[target]).reset_index(drop=True)

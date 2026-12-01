@@ -15,6 +15,7 @@ from src.train import train_model
 
 @pytest.fixture
 def data():
+    """Return 200 rows of age and bmi with a known linear target plus noise."""
     rng = np.random.default_rng(47)
     X = pd.DataFrame({"age": rng.uniform(18, 64, 200), "bmi": rng.uniform(16, 50, 200)})
     y = 250 * X["age"] + 300 * X["bmi"] + 1000 + rng.normal(0, 500, 200)
@@ -22,11 +23,13 @@ def data():
 
 
 def test_perfect_predictions():
+    """Exact predictions score r2 = 1 and zero error."""
     result = scores([1.0, 2.0, 3.0], [1.0, 2.0, 3.0])
     assert result == {"r2": 1.0, "mae": 0.0, "rmse": 0.0}
 
 
 def test_known_values():
+    """MAE and RMSE match hand-computed values, and only requested metrics are returned."""
     result = scores([0.0, 0.0, 0.0, 0.0], [1.0, -1.0, 3.0, -3.0], metrics=["mae", "rmse"])
     assert result["mae"] == pytest.approx(2.0)
     assert result["rmse"] == pytest.approx(np.sqrt(5.0))
@@ -34,6 +37,7 @@ def test_known_values():
 
 
 def test_returns_plain_floats():
+    """Scores are plain Python floats, ready to log or compare."""
     result = scores(np.array([1, 2, 3]), pd.Series([1.5, 2.5, 2.0]))
     assert set(result) == set(DEFAULT_METRICS)
     assert all(type(v) is float for v in result.values())
@@ -48,16 +52,19 @@ def test_returns_plain_floats():
     ],
 )
 def test_bad_inputs_raise(y_true, y_pred, message):
+    """Mismatched, empty or NaN inputs raise a ValueError saying which."""
     with pytest.raises(ValueError, match=message):
         scores(y_true, y_pred)
 
 
 def test_unknown_metric_raises():
+    """An unknown metric name raises a ValueError naming it."""
     with pytest.raises(ValueError, match="pr_auc"):
         scores([1.0, 2.0], [1.0, 2.0], metrics=["pr_auc"])
 
 
 def test_statsmodels_ols_gets_intercept(data):
+    """predict() adds the intercept column a statsmodels OLS fit expects."""
     X, y = data
     model = sm.OLS(y, sm.add_constant(X, has_constant="add")).fit()
     expected = model.predict(sm.add_constant(X, has_constant="add"))
@@ -65,6 +72,7 @@ def test_statsmodels_ols_gets_intercept(data):
 
 
 def test_evaluate_matches_notebook_scores(data):
+    """evaluate() reproduces the notebook's R2, MAE and RMSE formulas on held-out rows."""
     X, y = data
     X_train, X_eval, y_train, y_eval = X[:150], X[150:], y[:150], y[150:]
     model = sm.OLS(y_train, sm.add_constant(X_train, has_constant="add")).fit()
@@ -78,6 +86,7 @@ def test_evaluate_matches_notebook_scores(data):
 
 
 def test_evaluate_works_with_sklearn_models(data):
+    """evaluate() also scores ordinary scikit-learn models."""
     X, y = data
     model = LinearRegression().fit(X[:150], y[:150])
     result = evaluate(model, X[150:], y[150:])
@@ -85,6 +94,7 @@ def test_evaluate_works_with_sklearn_models(data):
 
 
 def test_metrics_from_config():
+    """Metric names come from evaluation.metrics, with all three as the default."""
     assert metrics_from_config({}) == list(DEFAULT_METRICS)
     assert metrics_from_config({"evaluation": {"metrics": ["mae"]}}) == ["mae"]
     repo_metrics = metrics_from_config(load_config(DEFAULT_CONFIG_PATH))
@@ -92,6 +102,7 @@ def test_metrics_from_config():
 
 
 def test_prediction_report_preserves_rows_and_input():
+    """The row-level report keeps the index, adds residuals and leaves the input untouched."""
     from src.evaluate import prediction_report
 
     frame = pd.DataFrame({"charges": [10., 20.]}, index=[8, 3])
@@ -108,6 +119,7 @@ def test_prediction_report_preserves_rows_and_input():
 @pytest.mark.parametrize("bundle", [False, True, "recipe"])
 @pytest.mark.parametrize("export", [False, True])
 def test_cli_saved_models_and_exports(tmp_path, capsys, bundle, export):
+    """The CLI scores plain models and saved bundles, optionally exporting score CSVs."""
     import json
     import joblib
     import yaml
@@ -156,6 +168,7 @@ def test_cli_saved_models_and_exports(tmp_path, capsys, bundle, export):
 
 
 def test_cli_requires_explicit_held_out_data():
+    """The CLI refuses to run without --data, so training rows are never scored by default."""
     from src.evaluate import main
 
     with pytest.raises(SystemExit) as exc:
@@ -168,6 +181,7 @@ def test_cli_requires_explicit_held_out_data():
     ("rmse", 4500.0, 4500, True), ("r2", 0.8, 0.75, True), ("r2", 0.7, 0.75, False),
 ])
 def test_quality_gate_direction(metric, value, threshold, passed):
+    """Lower-is-better metrics pass at or below the threshold; r2 passes at or above it."""
     cfg = {"quality_gate": {"metric": metric, "threshold": threshold}}
     result = check_quality_gate({metric: value}, cfg)
     assert result["passed"] is passed
@@ -180,22 +194,26 @@ def test_quality_gate_direction(metric, value, threshold, passed):
     ({"metric": "mae", "threshold": float("nan")}, "threshold"), ({"metric": "r2", "threshold": 0.5}, "not computed"),
 ])
 def test_quality_gate_rejects_bad_config(gate, message):
+    """A missing or malformed quality_gate section raises a clear ValueError."""
     cfg = {} if gate is None else {"quality_gate": gate}
     with pytest.raises(ValueError, match=message):
         check_quality_gate({"mae": 1.0}, cfg)
 
 
 def test_project_config_gate_matches_scored_metrics():
+    """The project's gate metric is one of the metrics the pipeline computes."""
     cfg = load_config(DEFAULT_CONFIG_PATH)
     assert cfg["quality_gate"]["metric"] in metrics_from_config(cfg)
 
 
 def test_enforce_quality_gate_returns_summary_when_passed():
+    """A passed gate returns a readable summary for the log."""
     cfg = {"quality_gate": {"metric": "mae", "threshold": 100}}
     assert enforce_quality_gate({"mae": 90.0}, cfg) == "mae=90.0000 (required <= 100.0000)"
 
 
 def test_enforce_quality_gate_raises_when_failed():
+    """A failed gate raises a ValueError starting with 'Quality gate failed'."""
     cfg = {"quality_gate": {"metric": "r2", "threshold": 0.8}}
     with pytest.raises(ValueError, match=r"Quality gate failed: r2=0\.5000 \(required >= 0\.8000\)"):
         enforce_quality_gate({"r2": 0.5}, cfg)

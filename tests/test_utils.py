@@ -16,18 +16,21 @@ from src.utils import (
 # ---------- write_csv ----------
 
 def test_write_csv_creates_missing_parent_folders(tmp_path):
+    """write_csv creates missing parent folders."""
     path = tmp_path / "nested" / "deeper" / "out.csv"
     write_csv(pd.DataFrame({"value": [3]}), path)
     assert pd.read_csv(path).to_dict("list") == {"value": [3]}
 
 
 def test_write_csv_does_not_write_the_index(tmp_path):
+    """write_csv writes only the columns, not the DataFrame index."""
     path = tmp_path / "out.csv"
     write_csv(pd.DataFrame({"value": [1, 2]}, index=[10, 20]), path)
     assert path.read_text().splitlines() == ["value", "1", "2"]
 
 
 def test_write_csv_overwrites_an_existing_file(tmp_path):
+    """write_csv replaces an existing file's contents."""
     path = tmp_path / "out.csv"
     path.write_text("old,content\n1,2\n")
     write_csv(pd.DataFrame({"value": [5]}), path)
@@ -35,12 +38,14 @@ def test_write_csv_overwrites_an_existing_file(tmp_path):
 
 
 def test_write_csv_accepts_a_string_path(tmp_path):
+    """A string path works as well as a Path."""
     path = tmp_path / "sub" / "out.csv"
     write_csv(pd.DataFrame({"value": [7]}), str(path))
     assert path.exists()
 
 
 def test_write_csv_raises_when_parent_is_a_file(tmp_path):
+    """A file where a folder is needed raises OSError."""
     blocker = tmp_path / "not_a_folder"
     blocker.write_text("")
     with pytest.raises(OSError):
@@ -50,12 +55,14 @@ def test_write_csv_raises_when_parent_is_a_file(tmp_path):
 # ---------- load_model ----------
 
 def test_load_model_returns_the_saved_object(tmp_path):
+    """load_model returns exactly what was saved."""
     path = tmp_path / "bundle.joblib"
     joblib.dump({"model": "m", "feature_columns": ["age"]}, path)
     assert load_model(path) == {"model": "m", "feature_columns": ["age"]}
 
 
 def test_load_model_missing_file_raises(tmp_path):
+    """A missing model file raises FileNotFoundError."""
     with pytest.raises(FileNotFoundError):
         load_model(tmp_path / "missing.joblib")
 
@@ -64,6 +71,7 @@ def test_load_model_missing_file_raises(tmp_path):
 
 def test_load_data_reads_write_csv_output_unchanged(tmp_path, raw_frame,
                                                     schema):
+    """Integration: load_data reads back what write_csv wrote."""
     path = tmp_path / "data" / "raw" / "insurance.csv"
     write_csv(raw_frame, path)
 
@@ -73,6 +81,7 @@ def test_load_data_reads_write_csv_output_unchanged(tmp_path, raw_frame,
 
 
 def test_load_data_rejects_empty_frame_from_write_csv(tmp_path, schema):
+    """Integration: an empty frame written by write_csv is rejected by load_data."""
     path = tmp_path / "empty.csv"
     write_csv(pd.DataFrame(columns=schema["required_columns"]), path)
     with pytest.raises(ValueError, match="no rows"):
@@ -81,6 +90,7 @@ def test_load_data_rejects_empty_frame_from_write_csv(tmp_path, schema):
 
 def test_load_model_bundle_feeds_infer(tmp_path, raw_frame, schema,
                                        column_kwargs):
+    """Integration: a bundle loaded by load_model predicts with infer on new rows."""
     result = train_model(raw_frame, **column_kwargs, seed=47)
     path = tmp_path / "models" / "model.joblib"
     save_model(result, path, **column_kwargs)
@@ -95,26 +105,31 @@ def test_load_model_bundle_feeds_infer(tmp_path, raw_frame, schema,
 # ---------- output paths ----------
 
 def test_predictions_path_joins_root_folder_and_file_name(tmp_path):
+    """predictions_path joins the root, configured folder and predictions.csv."""
     path = predictions_path(tmp_path, {"predictions": "data/inference"})
     assert path == tmp_path / "data" / "inference" / PREDICTIONS_FILE
 
 
 def test_predictions_path_requires_the_config_entry(tmp_path):
+    """A config without paths.predictions raises a KeyError naming it."""
     with pytest.raises(KeyError, match="predictions"):
         predictions_path(tmp_path, {})
 
 
 def test_check_output_paths_accepts_distinct_paths(tmp_path):
+    """Distinct outputs that are not inputs pass the check."""
     check_output_paths([tmp_path / "a.csv", tmp_path / "b.csv"], [tmp_path / "raw.csv"])
 
 
 def test_check_output_paths_rejects_duplicated_outputs(tmp_path):
+    """Two outputs resolving to the same file are rejected and named."""
     same = tmp_path / "out.csv"
     with pytest.raises(ValueError, match=r"duplicated outputs: \['.*out\.csv'\]"):
         check_output_paths([same, tmp_path / "sub" / ".." / "out.csv"], [])
 
 
 def test_check_output_paths_rejects_overwriting_an_input(tmp_path):
+    """An output that is also an input is rejected and named."""
     raw = tmp_path / "raw.csv"
     with pytest.raises(ValueError, match=r"outputs that are inputs: \['.*raw\.csv'\]"):
         check_output_paths([raw], [raw, tmp_path / "config.yaml"])

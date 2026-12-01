@@ -16,6 +16,7 @@ from src.infer import infer, main
 
 @pytest.fixture
 def bundle():
+    """Return a small saved-style bundle: OLS on age and sex_m with a fitted imputer."""
     features = pd.DataFrame({"age": [20., 30., 40., 50.], "sex_m": [0., 1., 0., 1.]})
     imputer = SimpleImputer(strategy="median").fit(features)
     y = 10 * features.age + 50 * features.sex_m + 100
@@ -26,6 +27,7 @@ def bundle():
 
 
 def test_notebook_parity_cleaning_and_saved_imputation(bundle):
+    """infer() cleans, encodes and imputes like the notebook without refitting or changing input."""
     frame = pd.DataFrame({"sex": [" M ", "f", "new", None],
                           "age": ["25", "bad", 45., np.nan],
                           "id": [1, 2, 3, 4]}, index=[7, 2, 2, 9])
@@ -42,6 +44,7 @@ def test_notebook_parity_cleaning_and_saved_imputation(bundle):
 
 
 def test_single_row_and_unused_target(bundle):
+    """One row predicts correctly, and a target column in the input is ignored."""
     result = infer(bundle, pd.DataFrame({"age": [25.], "sex": ["m"], "charges": [np.nan]}))
     assert result.prediction.iloc[0] == pytest.approx(400.)
 
@@ -51,11 +54,13 @@ def test_single_row_and_unused_target(bundle):
     (pd.DataFrame(columns=["age", "sex"]), "empty dataset"),
 ])
 def test_invalid_input(bundle, frame, message):
+    """Missing predictors or an empty frame raise a clear ValueError."""
     with pytest.raises(ValueError, match=message):
         infer(bundle, frame)
 
 
 def test_nonfinite_model_output_rejected(bundle, monkeypatch):
+    """Infinite predictions are rejected instead of being written out."""
     monkeypatch.setattr(bundle["model"], "predict", lambda X: np.full(len(X), np.inf))
     with pytest.raises(ValueError, match="finite prediction"):
         infer(bundle, pd.DataFrame({"age": [25.], "sex": ["m"]}))
@@ -63,6 +68,7 @@ def test_nonfinite_model_output_rejected(bundle, monkeypatch):
 
 @pytest.fixture
 def files(tmp_path, bundle):
+    """Write the bundle, a new-records CSV and a config to disk; return their paths."""
     model = tmp_path / "model.joblib"
     joblib.dump(bundle, model)
     data = tmp_path / "new.csv"
@@ -73,6 +79,7 @@ def files(tmp_path, bundle):
 
 
 def test_cli_config_defaults_and_roundtrip(files, tmp_path):
+    """The CLI writes predictions to the configured folder and leaves its inputs unchanged."""
     model, data, config = files
     original_model = model.read_bytes()
     original_data = data.read_bytes()
@@ -85,6 +92,7 @@ def test_cli_config_defaults_and_roundtrip(files, tmp_path):
 
 
 def test_module_entrypoint_with_overrides(files, tmp_path):
+    """python -m src.infer honours --model and --output overrides."""
     model, data, config = files
     output = tmp_path / "nested" / "results.csv"
     completed = subprocess.run(
@@ -98,6 +106,7 @@ def test_module_entrypoint_with_overrides(files, tmp_path):
 
 @pytest.mark.parametrize("protected", [0, 1, 2])
 def test_cli_does_not_overwrite_inputs(files, protected):
+    """The CLI refuses an --output that would overwrite the model, data or config."""
     model, data, config = files
     path = files[protected]
     before = path.read_bytes()
@@ -108,6 +117,7 @@ def test_cli_does_not_overwrite_inputs(files, protected):
 
 
 def test_cli_requires_explicit_data():
+    """The CLI exits with a usage error when --data is missing."""
     with pytest.raises(SystemExit) as exc:
         main([])
     assert exc.value.code == 2

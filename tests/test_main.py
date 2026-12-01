@@ -35,6 +35,7 @@ def _write_pipeline_inputs(tmp_path: Path, threshold: float) -> Path:
 
 
 def test_main_runs_pipeline(tmp_path: Path, caplog):
+    """A passing gate runs every stage and writes the clean data, model and predictions."""
     config = _write_pipeline_inputs(tmp_path, threshold=1e9)
     with caplog.at_level('INFO'):
         main(['--root', str(tmp_path), '--config', str(config)])
@@ -45,6 +46,7 @@ def test_main_runs_pipeline(tmp_path: Path, caplog):
 
 
 def test_main_stops_when_quality_gate_fails(tmp_path: Path, caplog):
+    """A failing gate exits with code 1 and logs that the quality gate failed."""
     config = _write_pipeline_inputs(tmp_path, threshold=0.0)
     with pytest.raises(SystemExit) as exc:
         main(['--root', str(tmp_path), '--config', str(config)])
@@ -53,6 +55,7 @@ def test_main_stops_when_quality_gate_fails(tmp_path: Path, caplog):
 
 
 def test_main_missing_input_stops(tmp_path: Path):
+    """A missing raw file exits with code 1 instead of a traceback."""
     config = tmp_path / 'config.yaml'
     cfg = {'paths': {'raw_data': 'missing.csv', 'processed_data': 'clean.csv',
                      'model': 'model.joblib', 'predictions': 'out'},
@@ -64,6 +67,7 @@ def test_main_missing_input_stops(tmp_path: Path):
 
 
 def test_main_refuses_to_overwrite_raw_data(tmp_path: Path):
+    """An output path equal to the raw data stops the run before anything is written."""
     raw = tmp_path / 'raw.csv'
     raw.write_text('original', encoding='utf-8')
     config = tmp_path / 'config.yaml'

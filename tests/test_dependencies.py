@@ -149,11 +149,13 @@ DEVELOPMENT = read_requirements(ROOT / "requirements-dev.txt")
 
 
 def test_every_src_import_is_a_runtime_requirement():
+    """Every third-party import in src/ is listed in requirements.txt."""
     sources = [path.read_text(encoding="utf-8") for path in (ROOT / "src").glob("*.py")]
     assert unlisted(third_party_distributions(sources), RUNTIME) == []
 
 
 def test_every_test_and_notebook_import_is_a_development_requirement():
+    """Every third-party import in tests/ and notebooks/ is in requirements-dev.txt."""
     sources = [path.read_text(encoding="utf-8") for path in (ROOT / "tests").glob("*.py")]
     sources += [notebook_source(path) for path in (ROOT / "notebooks").glob("*.ipynb")]
     assert unlisted(third_party_distributions(sources), DEVELOPMENT) == []
@@ -161,27 +163,32 @@ def test_every_test_and_notebook_import_is_a_development_requirement():
 
 @pytest.mark.parametrize("name, specifier", sorted(DEVELOPMENT.items()))
 def test_every_requirement_is_pinned_exactly(name, specifier):
+    """Every requirement is pinned to one exact version with ==."""
     assert re.fullmatch(r"==[^,;*\s]+", specifier), f"{name} must be pinned with ==, got {specifier!r}"
 
 
 def test_python_pin_matches_between_python_version_and_environment_yml():
+    """The Python version in .python-version matches the one environment.yml pins."""
     pinned = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
     env = yaml.safe_load((ROOT / "environment.yml").read_text(encoding="utf-8"))
     assert f"python={pinned}" in env["dependencies"]
 
 
 def test_environment_yml_takes_package_versions_from_requirements_dev():
+    """environment.yml installs requirements-dev.txt instead of listing its own versions."""
     env = yaml.safe_load((ROOT / "environment.yml").read_text(encoding="utf-8"))
     pip_sections = [dep["pip"] for dep in env["dependencies"] if isinstance(dep, dict)]
     assert pip_sections == [["-r requirements-dev.txt"]]
 
 
 def test_unlisted_reports_a_missing_import():
+    """unlisted() reports an imported module that no requirement provides."""
     distributions = third_party_distributions(["import pandas\nimport made_up_pkg\n"])
     assert unlisted(distributions, {"pandas": "==2.3.3"}) == ["made_up_pkg"]
 
 
 def test_read_requirements_follows_includes(tmp_path):
+    """read_requirements follows -r includes, drops comments and normalises names."""
     (tmp_path / "base.txt").write_text("numpy==2.2.6  # comment\n", encoding="utf-8")
     (tmp_path / "dev.txt").write_text("-r base.txt\nPyYAML==6.0.3\n", encoding="utf-8")
     assert read_requirements(tmp_path / "dev.txt") == {"numpy": "==2.2.6", "pyyaml": "==6.0.3"}

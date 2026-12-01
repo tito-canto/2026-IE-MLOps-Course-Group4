@@ -38,14 +38,33 @@ from src.utils import load_model, run_command, write_csv
 
 logger = logging.getLogger(__name__)
 
+
+def underestimation_rate(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """Share of customers whose actual charges exceed the estimate: the business KPI.
+
+    An underestimated customer costs the company more than it planned for, so
+    this is the KPI in the README ("Goal and success metrics"), unlike MAE,
+    which ignores the direction of the error.
+
+    Args:
+        y_true: Actual target values.
+        y_pred: Estimated values, same length as ``y_true``.
+
+    Returns:
+        A share between 0 and 1, e.g. ``0.261`` for 26.1% of customers.
+    """
+    return float(np.mean(np.asarray(y_true) > np.asarray(y_pred)))
+
+
 METRICS = {
     "r2": r2_score,
     "mae": mean_absolute_error,
     "rmse": lambda y, p: float(np.sqrt(mean_squared_error(y, p))),
+    "underestimation_rate": underestimation_rate,
 }
 DEFAULT_METRICS = ("r2", "mae", "rmse")
 # Whether a smaller ("lower") or larger ("higher") value means a better model.
-GATE_DIRECTIONS = {"r2": "higher", "mae": "lower", "rmse": "lower"}
+GATE_DIRECTIONS = {"r2": "higher", "mae": "lower", "rmse": "lower", "underestimation_rate": "lower"}
 # File names written to --output-dir; they are the CLI's output contract, not settings.
 SCORES_FILE = "evaluation_scores.csv"
 PREDICTIONS_REPORT_FILE = "evaluation_predictions.csv"
@@ -83,7 +102,8 @@ def scores(
     Args:
         y_true: Actual target values.
         y_pred: Predicted values, same length as ``y_true``.
-        metrics: Metric names from ``METRICS`` (``"r2"``, ``"mae"``, ``"rmse"``).
+        metrics: Metric names from ``METRICS`` (``"r2"``, ``"mae"``, ``"rmse"``,
+            ``"underestimation_rate"``).
 
     Returns:
         ``{metric_name: value}``, e.g. ``{"mae": 4035.4}``.

@@ -49,7 +49,8 @@ split:
   reserved_size: 0.10
   test_size: 0.25
 evaluation:
-  metrics: ["r2", "mae", "rmse"]
+  # underestimation_rate is the business KPI: share of customers whose actual charges exceed the estimate.
+  metrics: ["r2", "mae", "rmse", "underestimation_rate"]
 # Go/no-go decision on the reserved sample. mae/rmse pass when value <= threshold,
 # r2 passes when value >= threshold.
 # The model is trained with squared error (OLS) but the business case promises an MAE

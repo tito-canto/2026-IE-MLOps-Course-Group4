@@ -281,3 +281,18 @@ def test_cli_exits_cleanly_when_the_held_out_file_is_missing(saved_regression, t
         main(["--config", str(config), "--data", str(tmp_path / "missing.csv")])
     assert exc.value.code == 1
     assert "not found" in caplog.text
+
+
+# ---------- business KPI ----------
+
+def test_underestimation_rate_counts_customers_charged_more_than_estimated():
+    """Only estimates below the actual charges count; exact and over-estimates do not."""
+    assert scores([100.0, 100.0, 100.0, 100.0], [90.0, 100.0, 120.0, 50.0],
+                  metrics=["underestimation_rate"]) == {"underestimation_rate": 0.5}
+
+
+def test_underestimation_rate_can_be_the_gate_metric_and_lower_is_better():
+    """The KPI can drive the quality gate, passing at or below its threshold."""
+    cfg = {"quality_gate": {"metric": "underestimation_rate", "threshold": 0.209}}
+    assert check_quality_gate({"underestimation_rate": 0.20}, cfg)["passed"] is True
+    assert check_quality_gate({"underestimation_rate": 0.26}, cfg)["passed"] is False

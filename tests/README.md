@@ -13,4 +13,6 @@
 - **Project checks:** `test_documentation.py` fails if a module, class or function in `src/` or
   `tests/` has no docstring, or a `src/` function's docstring lacks `Args:` / `Returns:`;
   `test_dependencies.py` fails if an import is unlisted or a version unpinned; `pytest.ini`
-  turns a rank-deficient OLS design (`SingularMatrixWarning`) into a failure
+  turns a rank-deficient OLS design (`SingularMatrixWarning`) into a failure;
+  `test_security.py` fails if `.env` is not git-ignored, a data, model or log file is tracked,
+  a notebook is committed with outputs, or a tracked file contains a key, token or password

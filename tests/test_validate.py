@@ -9,7 +9,9 @@ import yaml
 import numpy as np
 
 from src import clean_data, train
-from src.validate import DEFAULT_CONFIG_PATH, main, range_errors, run, validate_data, validation_rules
+from src.validate import (
+    DEFAULT_CONFIG_PATH, category_errors, main, range_errors, run, validate_data, validation_rules,
+)
 
 TARGET = "charges"
 NUMERIC = ["age", "bmi", "children"]
@@ -330,3 +332,10 @@ def test_repo_config_business_rules_accept_the_real_value_ranges():
     assert validate_data(edges, REQUIRED, TARGET, NUMERIC,
                          ranges=rules["ranges"], allowed_values=rules["allowed_values"])
     assert rules["allowed_values"]["smoker"] == ["yes", "no"]
+
+
+def test_rules_for_absent_or_non_numeric_columns_are_left_to_the_schema_checks():
+    """Range and category rules skip columns the schema checks already report."""
+    df = make_clean().drop(columns="region").astype({"age": "object"})
+    assert range_errors(df, {"age": [18, 100], "policy_id": [0, 10]}) == []
+    assert category_errors(df, {"region": ["northeast"]}) == []

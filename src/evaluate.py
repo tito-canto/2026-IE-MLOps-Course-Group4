@@ -308,7 +308,7 @@ def run(
     if output_dir is not None:
         write_csv(pd.DataFrame([result]), output_dir / SCORES_FILE)
         write_csv(prediction_report(frame, predicted, target), output_dir / PREDICTIONS_REPORT_FILE)
-    logger.info("Held-out metrics: %s", result)
+    logger.info("Held-out metrics: %s", json.dumps(result, allow_nan=False))
     return result
 
 
@@ -321,7 +321,8 @@ def main(argv: Sequence[str] | None = None) -> dict[str, float]:
         argv: Command line arguments; ``None`` reads them from ``sys.argv``.
 
     Returns:
-        ``{metric_name: value}``, also printed as JSON on standard output.
+        ``{metric_name: value}``, also logged as JSON (console and log file);
+        ``--output-dir`` saves them as CSV.
 
     Raises:
         SystemExit: With code 2 for bad arguments, or code 1 if a file is
@@ -335,7 +336,6 @@ def main(argv: Sequence[str] | None = None) -> dict[str, float]:
     args = parser.parse_args(argv)
     result = run_command(lambda: run(args.config, args.data, args.model, args.output_dir),
                          args.config, PROJECT_ROOT, logger)
-    print(json.dumps(result, allow_nan=False))
     return result
 
 

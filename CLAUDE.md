@@ -9,5 +9,5 @@
 - flake8 standards will always be followed when working with Python code.
 - Functions will have clear validation and error handling with clear error messages.
 - Commits will be done in parts to avoid pushing large changes at once, using proper version control.
-- Industry standard logging will be implemented per module using the python logging library, with configuration loaded from the config.yaml file by the config.py module.
-- flak8 validation will be done and fixed before opening a PR to ensure clean code standards.
+- Industry standard logging will be implemented per module using the python logging library, with configuration loaded from the config.yaml file by the src/logging.py module.
+- flake8 validation will be done and fixed before opening a PR to ensure clean code standards.

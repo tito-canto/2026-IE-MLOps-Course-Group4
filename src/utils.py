@@ -149,7 +149,8 @@ def load_model(path: Path):
 
     Returns:
         The saved object, normally the bundle dictionary with ``model``,
-        ``preprocessor``, ``predictors``, ``categorical`` and ``feature_columns``.
+        ``preprocessor``, ``predictors``, ``categorical``, ``feature_columns``
+        and ``target``.
 
     Raises:
         FileNotFoundError: If ``path`` does not exist.

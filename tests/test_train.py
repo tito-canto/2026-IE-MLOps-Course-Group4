@@ -8,16 +8,15 @@ import yaml
 
 from src.config import DEFAULT_CONFIG_PATH
 from src.evaluate import evaluate, scores
+from src.features import prepare_features, select_feature_columns, transform_features
 from src.infer import infer
 from src.train import (
     fit_model,
     fit_ols,
     main,
     predict_ols,
-    prepare_features,
     run,
     save_model,
-    select_feature_columns,
     split_data,
     train_model,
 )
@@ -60,6 +59,11 @@ def make_clean(rows: int = 200, seed: int = 0) -> pd.DataFrame:
         + rng.normal(0, 10, rows)
     )
     return df
+
+
+def fitted_medians(recipe):
+    """Return the medians a fitted recipe's imputer learned, in feature-column order."""
+    return recipe.named_transformers_["features"].named_steps["impute"].statistics_
 
 
 def run_train(df: pd.DataFrame):
@@ -149,10 +153,10 @@ def test_imputer_uses_medians_of_the_frame_it_was_fitted_on():
     df = make_clean()
     df.loc[df.index[:5], "bmi"] = np.nan
 
-    model, imputer = fit_model(df, TARGET, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS)
+    model, recipe = fit_model(df, TARGET, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS)
 
     position = EXPECTED_COLUMNS.index("bmi")
-    assert imputer.statistics_[position] == pytest.approx(df["bmi"].median())
+    assert fitted_medians(recipe)[position] == pytest.approx(df["bmi"].median())
     assert model.nobs == len(df)
 
 
@@ -177,10 +181,10 @@ def test_imputers_do_not_learn_from_held_out_rows():
     result = run_train(df)
 
     position = EXPECTED_COLUMNS.index("bmi")
-    assert result.train_imputer.statistics_[position] == pytest.approx(
+    assert fitted_medians(result.train_preprocessor)[position] == pytest.approx(
         result.splits.train["bmi"].median()
     )
-    assert result.train_imputer.statistics_[position] < 100
+    assert fitted_medians(result.train_preprocessor)[position] < 100
 
 
 def test_final_model_ignores_reserved_rows():
@@ -235,7 +239,6 @@ def test_run_saves_a_bundle_that_reproduces_predictions(tmp_path):
     bundle = joblib.load(tmp_path / "models" / "model.joblib")
     assert list(bundle) == [
         "model",
-        "imputer",
         "predictors",
         "categorical",
         "feature_columns",
@@ -250,13 +253,7 @@ def test_run_saves_a_bundle_that_reproduces_predictions(tmp_path):
                                result.final_preprocessor.transform(result.splits.reserved))
 
     reserved = result.splits.reserved
-    X = pd.DataFrame(
-        bundle["imputer"].transform(
-            prepare_features(reserved, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS)
-        ),
-        columns=EXPECTED_COLUMNS,
-        index=reserved.index,
-    )
+    X = transform_features(bundle["preprocessor"], reserved, EXPECTED_COLUMNS)
     assert np.allclose(predict_ols(bundle["model"], X), predict_ols(result.final_model, X))
     from src.infer import infer
 
@@ -320,16 +317,10 @@ def test_repo_config_has_training_settings():
 # ---------- integration: train -> evaluate ----------
 
 def test_train_split_model_is_scored_by_evaluate_on_the_test_split():
-    """The train-split model and its imputer feed evaluate() on unseen test rows."""
+    """The train-split model and its preprocessor feed evaluate() on unseen test rows."""
     result = run_train(make_clean())
     test = result.splits.test
-    X_test = pd.DataFrame(
-        result.train_imputer.transform(
-            prepare_features(test, PREDICTORS, CATEGORICAL, result.feature_columns)
-        ),
-        columns=result.feature_columns,
-        index=test.index,
-    )
+    X_test = transform_features(result.train_preprocessor, test, result.feature_columns)
     metrics = evaluate(result.train_model, X_test, test[TARGET])
     assert set(metrics) == {"r2", "mae", "rmse"}
     assert metrics["r2"] > 0.99

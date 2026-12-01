@@ -43,7 +43,7 @@ def infer(bundle: Mapping[str, Any], frame: pd.DataFrame) -> pd.DataFrame:
     """Predict charges for new records with a saved model bundle.
 
     Applies the same stateless cleaning as training, then the bundle's frozen
-    design and fitted imputer. Nothing is fitted on the new rows, so batch and
+    design and fitted preprocessor. Nothing is fitted on the new rows, so batch and
     live predictions match. No target column is needed.
 
     Args:

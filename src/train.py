@@ -3,7 +3,7 @@ train.py  [Step 5: TRAIN]
 =========================
 Purpose   Bundle the feature recipe + the algorithm into ONE artifact and fit it
 Input     Clean DataFrame + column lists and random seed (from config)
-Output    One fitted bundle (imputer + OLS model + column lists), saved as models/model.joblib
+Output    One fitted bundle (preprocessor + OLS model + column lists), saved as models/model.joblib
 Called by main.py          Next   evaluate.py
 
 Why it matters
@@ -40,12 +40,11 @@ import joblib
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
-from sklearn.impute import SimpleImputer
 from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
 
 from src.config import COLUMN_SETTINGS, DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
-from src.features import build_feature_recipe, prepare_features, select_feature_columns
+from src.features import build_feature_recipe, select_feature_columns, transform_features
 from src.utils import run_command
 
 logger = logging.getLogger(__name__)
@@ -78,18 +77,16 @@ class TrainingResult(NamedTuple):
         splits: The frozen data splits.
         feature_columns: Frozen feature design chosen on the train split.
         train_model: OLS fitted on the train split only.
-        train_imputer: Median imputer fitted on the train split.
+        train_preprocessor: Encode-and-impute recipe fitted on the train split.
         final_model: Same specification refitted on all development rows.
-        final_imputer: Median imputer fitted on all development rows.
-        final_preprocessor: Fitted encode-and-impute recipe for the final model.
+        final_preprocessor: Encode-and-impute recipe fitted on all development rows.
     """
 
     splits: Splits
     feature_columns: list[str]
     train_model: object  # OLS fit on the train split, for evaluating on the test split
-    train_imputer: SimpleImputer
+    train_preprocessor: ColumnTransformer
     final_model: object  # same specification, refit on all development rows
-    final_imputer: SimpleImputer
     final_preprocessor: ColumnTransformer
 
 
@@ -170,34 +167,7 @@ def fit_model(
     categorical: Sequence[str],
     feature_columns: Sequence[str],
 ):
-    """Fit the feature recipe and OLS model on ``frame``.
-
-    Args:
-        frame: Rows to fit on, including the target.
-        target: Target column name.
-        predictors: Predictor columns, numeric and categorical.
-        categorical: Subset of ``predictors`` that are categorical.
-        feature_columns: Frozen design from :func:`select_feature_columns`.
-
-    Returns:
-        ``(model, imputer)``: the fitted OLS result and the median imputer
-        fitted on ``frame``.
-
-    Raises:
-        KeyError: If a predictor or the target is missing from ``frame``.
-    """
-    model, recipe = _fit_model_with_recipe(frame, target, predictors, categorical, feature_columns)
-    return model, recipe.named_transformers_["features"].named_steps["impute"]
-
-
-def _fit_model_with_recipe(
-    frame: pd.DataFrame,
-    target: str,
-    predictors: Sequence[str],
-    categorical: Sequence[str],
-    feature_columns: Sequence[str],
-):
-    """Fit the feature recipe and OLS model, keeping the whole fitted recipe.
+    """Fit the feature recipe and the OLS model on ``frame``.
 
     Args:
         frame: Rows to fit on, including the target.
@@ -208,15 +178,15 @@ def _fit_model_with_recipe(
 
     Returns:
         ``(model, recipe)``: the fitted OLS result and the fitted
-        ``ColumnTransformer`` from :func:`build_feature_recipe`.
+        ``ColumnTransformer`` from :func:`build_feature_recipe`, whose median
+        imputer learned only from ``frame``.
 
     Raises:
         KeyError: If a predictor or the target is missing from ``frame``.
+        ValueError: If the design is rank-deficient (see :func:`fit_ols`).
     """
-    recipe = build_feature_recipe(predictors, categorical, feature_columns)
-    transformed = recipe.fit_transform(frame)
-    X = pd.DataFrame(transformed, columns=feature_columns, index=frame.index)
-    return fit_ols(X, frame[target]), recipe
+    recipe = build_feature_recipe(predictors, categorical, feature_columns).fit(frame)
+    return fit_ols(transform_features(recipe, frame, feature_columns), frame[target]), recipe
 
 
 def train_model(
@@ -250,20 +220,18 @@ def train_model(
     feature_columns = select_feature_columns(splits.train, predictors, categorical)
     logger.info("Predictors: %s", feature_columns)
 
-    train_split_model, train_imputer = fit_model(
+    train_split_model, train_preprocessor = fit_model(
         splits.train, target, predictors, categorical, feature_columns
     )
     logger.info("OLS summary (train split):\n%s", train_split_model.summary())
 
-    final_model, final_preprocessor = _fit_model_with_recipe(
+    final_model, final_preprocessor = fit_model(
         splits.development, target, predictors, categorical, feature_columns
     )
-    final_imputer = final_preprocessor.named_transformers_["features"].named_steps["impute"]
     logger.info("Final OLS summary (all development rows):\n%s", final_model.summary())
 
     return TrainingResult(
-        splits, feature_columns, train_split_model, train_imputer, final_model, final_imputer,
-        final_preprocessor,
+        splits, feature_columns, train_split_model, train_preprocessor, final_model, final_preprocessor
     )
 
 
@@ -302,7 +270,6 @@ def save_model(
     joblib.dump(
         {
             "model": saved_model,
-            "imputer": result.final_imputer,
             "predictors": predictors,
             "categorical": list(categorical),
             "feature_columns": result.feature_columns,
@@ -313,20 +280,12 @@ def save_model(
     )
 
     reserved = result.splits.reserved
-    X_reserved = pd.DataFrame(
-        result.final_imputer.transform(
-            prepare_features(reserved, predictors, categorical, result.feature_columns)
-        ),
-        columns=result.feature_columns,
-        index=reserved.index,
-    )
     loaded = joblib.load(model_path)
-    loaded_X = pd.DataFrame(
-        loaded['preprocessor'].transform(reserved), columns=result.feature_columns, index=reserved.index
-    )
-    if not np.allclose(
-        predict_ols(loaded["model"], loaded_X), predict_ols(result.final_model, X_reserved)
-    ):
+    from_file = predict_ols(loaded["model"], transform_features(loaded["preprocessor"], reserved,
+                                                                result.feature_columns))
+    in_memory = predict_ols(result.final_model, transform_features(result.final_preprocessor, reserved,
+                                                                   result.feature_columns))
+    if not np.allclose(from_file, in_memory):
         raise ValueError(f"Saved model at {model_path} does not reproduce the fitted model")
     logger.info("Saved model to %s", model_path)
 

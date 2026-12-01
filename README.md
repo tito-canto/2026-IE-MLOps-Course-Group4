@@ -69,8 +69,8 @@ Predictions from this command are held-out evaluation predictions. For new recor
 
 `src/features.py` defines the shared feature recipe. Training selects the categorical
 reference levels on the training split, fits median imputation on the appropriate fit
-data, and saves the fitted recipe with the OLS model. Inference also accepts older
-bundles containing only the fitted imputer and frozen feature columns.
+data, and saves the fitted recipe with the OLS model, so inference repeats exactly
+what training did.
 
 > The insurance company should invest in an MLOps cost-prediction solution to reduce operational costs and improve accuracy over manual historical comparisons.
 

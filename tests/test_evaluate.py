@@ -116,31 +116,25 @@ def test_prediction_report_preserves_rows_and_input():
         prediction_report(frame, [1.])
 
 
-@pytest.mark.parametrize("bundle", [False, True, "recipe"])
+@pytest.mark.parametrize("bundle", [False, True])
 @pytest.mark.parametrize("export", [False, True])
 def test_cli_saved_models_and_exports(tmp_path, capsys, bundle, export):
     """The CLI scores plain models and saved bundles, optionally exporting score CSVs."""
     import json
     import joblib
     import yaml
-    from sklearn.impute import SimpleImputer
     from src.evaluate import main
+    from src.features import build_feature_recipe
 
     train = pd.DataFrame({"age": [20., 30., 40., 50.], "sex": ["f", "m", "f", "m"]})
     encoded = pd.get_dummies(train, columns=["sex"], dtype=float).drop(columns="sex_f")
-    imputer = SimpleImputer(strategy="median").fit(encoded)
     y = 10 * train.age + 50 * encoded.sex_m
     model = sm.OLS(y, sm.add_constant(encoded, has_constant="add")).fit()
     held_out = pd.DataFrame({"age": [25., np.nan], "sex": ["f", "f"], "charges": [250., 350.]})
     if bundle:
-        artifact = dict(model=model, imputer=imputer, predictors=list(train.columns),
+        preprocessor = build_feature_recipe(list(train.columns), ["sex"], list(encoded.columns)).fit(train)
+        artifact = dict(model=model, preprocessor=preprocessor, predictors=list(train.columns),
                         categorical=["sex"], feature_columns=list(encoded.columns), target="charges")
-        if bundle == "recipe":
-            from src.features import build_feature_recipe
-
-            artifact["preprocessor"] = build_feature_recipe(
-                list(train.columns), ["sex"], list(encoded.columns)
-            ).fit(train)
     else:
         model = LinearRegression().fit(train[["age"]], 10 * train.age)
         artifact = model

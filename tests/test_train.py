@@ -62,10 +62,12 @@ def make_clean(rows: int = 200, seed: int = 0) -> pd.DataFrame:
 
 
 def run_train(df: pd.DataFrame):
+    """Train on ``df`` with this module's column roles and seed."""
     return train_model(df, TARGET, NUMERIC, CATEGORICAL, SEED)
 
 
 def test_split_sizes_and_rows_do_not_overlap():
+    """Splits are 10% reserved, then 75/25 train/test, with no row in two splits."""
     df = make_clean()
     splits = split_data(df, SEED)
 
@@ -80,6 +82,7 @@ def test_split_sizes_and_rows_do_not_overlap():
 
 
 def test_split_is_repeatable_and_depends_on_the_seed():
+    """The same seed gives the same splits; another seed gives different ones."""
     df = make_clean()
     first = split_data(df, SEED)
     second = split_data(df, SEED)
@@ -91,10 +94,12 @@ def test_split_is_repeatable_and_depends_on_the_seed():
 
 
 def test_first_level_of_each_category_is_dropped():
+    """The alphabetically first level of each category is the dropped reference."""
     assert select_feature_columns(make_clean(), PREDICTORS, CATEGORICAL) == EXPECTED_COLUMNS
 
 
 def test_prepare_features_ignores_unseen_levels_and_fills_absent_ones():
+    """Unseen levels are dropped and absent ones filled with 0, keeping the frozen columns."""
     frame = make_clean(rows=3)
     frame["region"] = ["southeast", "atlantis", "northeast"]
     frame["smoker"] = "no"
@@ -109,6 +114,7 @@ def test_prepare_features_ignores_unseen_levels_and_fills_absent_ones():
 
 
 def test_fit_recovers_known_coefficients():
+    """OLS recovers the coefficients used to generate the data."""
     model, _ = fit_model(make_clean(), TARGET, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS)
 
     assert model.params["const"] == pytest.approx(1000, abs=20)
@@ -118,6 +124,7 @@ def test_fit_recovers_known_coefficients():
 
 
 def test_imputer_uses_medians_of_the_frame_it_was_fitted_on():
+    """The imputer learns the medians of the rows it is fitted on."""
     df = make_clean()
     df.loc[df.index[:5], "bmi"] = np.nan
 
@@ -129,6 +136,7 @@ def test_imputer_uses_medians_of_the_frame_it_was_fitted_on():
 
 
 def test_train_model_fits_each_model_on_the_right_rows():
+    """The train-split model uses train rows; the final model uses all development rows."""
     df = make_clean()
     result = run_train(df)
 
@@ -138,6 +146,7 @@ def test_train_model_fits_each_model_on_the_right_rows():
 
 
 def test_imputers_do_not_learn_from_held_out_rows():
+    """Extreme values in test and reserved rows do not move the training medians."""
     df = make_clean()
     splits = split_data(df, SEED)
     # An extreme value in rows outside the fit must not move the train-only median.
@@ -154,6 +163,7 @@ def test_imputers_do_not_learn_from_held_out_rows():
 
 
 def test_final_model_ignores_reserved_rows():
+    """Changing reserved targets does not change either fitted model."""
     df = make_clean()
     baseline = run_train(df)
 
@@ -166,11 +176,13 @@ def test_final_model_ignores_reserved_rows():
 
 
 def test_training_is_repeatable():
+    """Training twice on the same data gives identical coefficients."""
     df = make_clean()
     pdt.assert_series_equal(run_train(df).final_model.params, run_train(df).final_model.params)
 
 
 def test_input_is_not_modified():
+    """Training leaves the caller's data untouched."""
     df = make_clean()
     original = df.copy()
     run_train(df)
@@ -178,6 +190,7 @@ def test_input_is_not_modified():
 
 
 def write_project(tmp_path, clean: pd.DataFrame):
+    """Write ``clean`` as the processed CSV plus a training config; return the config path."""
     (tmp_path / "data" / "processed").mkdir(parents=True)
     clean.to_csv(tmp_path / "data" / "processed" / "processed.csv", index=False)
     cfg = {
@@ -194,6 +207,7 @@ def write_project(tmp_path, clean: pd.DataFrame):
 
 
 def test_run_saves_a_bundle_that_reproduces_predictions(tmp_path):
+    """run() saves a complete bundle that reproduces the in-memory predictions."""
     config_path = write_project(tmp_path, make_clean())
     result = run(config_path, root=tmp_path)
 
@@ -229,6 +243,7 @@ def test_run_saves_a_bundle_that_reproduces_predictions(tmp_path):
 
 
 def test_saved_model_does_not_contain_training_rows(tmp_path):
+    """The saved model holds no training rows, keeping personal data out of the file."""
     config_path = write_project(tmp_path, make_clean())
     run(config_path, root=tmp_path)
 
@@ -255,12 +270,14 @@ def test_save_model_raises_when_the_saved_file_does_not_reproduce_the_model(tmp_
 
 
 def test_main_cli(tmp_path):
+    """The command line entry point trains and saves the model."""
     config_path = write_project(tmp_path, make_clean())
     main(["--config", str(config_path), "--root", str(tmp_path)])
     assert (tmp_path / "models" / "model.joblib").exists()
 
 
 def test_main_exits_with_an_error_when_processed_data_is_missing(tmp_path):
+    """A missing processed CSV exits with code 1 instead of a traceback."""
     config_path = write_project(tmp_path, make_clean())
     (tmp_path / "data" / "processed" / "processed.csv").unlink()
 
@@ -270,6 +287,7 @@ def test_main_exits_with_an_error_when_processed_data_is_missing(tmp_path):
 
 
 def test_repo_config_has_training_settings():
+    """The project config has the model path, processed data path, seed and columns."""
     cfg = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text())
     assert cfg["paths"]["model"]
     assert cfg["paths"]["processed_data"]

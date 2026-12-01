@@ -3,7 +3,7 @@ train.py  [Step 5: TRAIN]
 =========================
 Purpose   Bundle the feature recipe + the algorithm into ONE artifact and fit it
 Input     Clean DataFrame + column lists and random seed (from config)
-Output    One fitted bundle (preprocessor + OLS model + column lists), saved as models/model.joblib
+Output    One fitted bundle (preprocessor + linear model + column lists), saved as models/model.joblib
 Called by main.py          Next   evaluate.py
 
 Why it matters
@@ -81,7 +81,7 @@ class TrainingResult(NamedTuple):
     Attributes:
         splits: The frozen data splits.
         feature_columns: Frozen feature design chosen on the train split.
-        train_model: OLS fitted on the train split only.
+        train_model: Linear model fitted on the train split only.
         train_preprocessor: Encode-and-impute recipe fitted on the train split.
         final_model: Same specification refitted on all development rows.
         final_preprocessor: Encode-and-impute recipe fitted on all development rows.
@@ -89,7 +89,7 @@ class TrainingResult(NamedTuple):
 
     splits: Splits
     feature_columns: list[str]
-    train_model: object  # OLS fit on the train split, for evaluating on the test split
+    train_model: object  # fitted on the train split, for evaluating on the test split
     train_preprocessor: ColumnTransformer
     final_model: object  # same specification, refit on all development rows
     final_preprocessor: ColumnTransformer
@@ -275,7 +275,7 @@ def train_model(
     test_size: float,
     objective: str,
 ) -> TrainingResult:
-    """Split the data, fit OLS on the train split, then refit on all development rows.
+    """Split the data, fit the model on the train split, then refit on all development rows.
 
     The train-split model shows how the specification generalises; the refit
     uses more data for the model that is saved and gated on the reserved sample.
@@ -305,12 +305,12 @@ def train_model(
     train_split_model, train_preprocessor = fit_model(
         splits.train, target, predictors, categorical, feature_columns, objective
     )
-    logger.info("OLS summary (train split):\n%s", train_split_model.summary())
+    logger.info("Model summary (train split):\n%s", train_split_model.summary())
 
     final_model, final_preprocessor = fit_model(
         splits.development, target, predictors, categorical, feature_columns, objective
     )
-    logger.info("Final OLS summary (all development rows):\n%s", final_model.summary())
+    logger.info("Final model summary (all development rows):\n%s", final_model.summary())
 
     return TrainingResult(
         splits, feature_columns, train_split_model, train_preprocessor, final_model, final_preprocessor
@@ -424,7 +424,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     Raises:
         SystemExit: With code 1 if a file is missing or training fails.
     """
-    parser = argparse.ArgumentParser(description="Train the insurance charges OLS model.")
+    parser = argparse.ArgumentParser(description="Train the insurance charges model.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument(
         "--root", type=Path, default=PROJECT_ROOT, help="Base folder for the paths in the config"

@@ -15,7 +15,7 @@ Tests     tests/test_evaluate.py (stage 2)
 
 Extracted from notebooks/Insurance_Single_OLS_Adapted.ipynb (sections 6, 8 and 9):
 - scores(): R2, MAE and RMSE of actual vs predicted charges
-- predict(): one call for statsmodels OLS results (via train.predict_linear) and scikit-learn models
+- predict(): one call for statsmodels linear models (via train.predict_linear) and scikit-learn models
 """
 from __future__ import annotations
 
@@ -71,13 +71,13 @@ PREDICTIONS_REPORT_FILE = "evaluation_predictions.csv"
 
 
 def predict(model: Any, X: pd.DataFrame) -> np.ndarray:
-    """Predict with any fitted model, adding the intercept for statsmodels OLS.
+    """Predict with any fitted model, adding the intercept for statsmodels linear models.
 
-    Lets evaluation score both the notebook's OLS results and ordinary
+    Lets evaluation score both the pipeline's statsmodels results and ordinary
     scikit-learn pipelines through one call.
 
     Args:
-        model: A statsmodels OLS result or any object with ``predict(X)``.
+        model: A statsmodels linear model result or any object with ``predict(X)``.
         X: Features in the layout the model was fitted on.
 
     Returns:
@@ -138,7 +138,7 @@ def evaluate(
     Never pass training rows: scores on training data hide overfitting.
 
     Args:
-        model: A statsmodels OLS result or any object with ``predict(X)``.
+        model: A statsmodels linear model result or any object with ``predict(X)``.
         X_eval: Held-out features in the layout the model was fitted on.
         y_eval: Actual target values for ``X_eval``.
         metrics: Metric names from ``METRICS``.

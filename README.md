@@ -63,13 +63,14 @@ python -m src.main                                     # uses data/raw/insurance
 python -m src.main --data "C:\path\to\insurance.csv"   # or any local copy
 ```
 
-The command cleans and validates the data, trains the notebook's OLS model, and scores the
+The command cleans and validates the data, trains a linear model that minimises absolute error
+(median regression, `model.objective` in `config.yaml`), and scores the
 final model on the reserved sample (10% of rows, never used for fitting). It writes the
 cleaned CSV, model bundle and reserved-sample predictions to the paths in `config.yaml`, then
 applies the **quality gate** (`quality_gate` in `config.yaml`): if the reserved-sample MAE is
 above the threshold, it logs `Quality gate failed` and exits with code 1. With the current
 threshold (0.90 × the measured baseline MAE, see [Goal and success metrics](#goal-and-success-metrics))
-the current OLS model **fails the gate**; this is the expected, honest result until a better
+the current model **fails the gate**; this is the expected, honest result until a better
 model is trained.
 
 Predictions from this command are held-out evaluation predictions. For new records use
@@ -81,7 +82,7 @@ in the `logging` section of `config.yaml`; the log file is git-ignored).
 
 `src/features.py` defines the shared feature recipe. Training selects the categorical
 reference levels on the training split, fits median imputation on the appropriate fit
-data, and saves the fitted recipe with the OLS model, so inference repeats exactly
+data, and saves the fitted recipe with the model, so inference repeats exactly
 what training did.
 
 > The insurance company should invest in an MLOps cost-prediction solution to reduce operational costs and improve accuracy over manual historical comparisons.
@@ -112,14 +113,14 @@ the same rows the model's quality gate uses. The method is implemented in `src/b
 (settings in the `baseline` section of `config.yaml`): `python -m src.baseline` reproduces the
 numbers below, and every `python -m src.main` run logs it next to the model.
 
-| Measure (reserved sample, n = 134) | Similar-customers baseline | Current OLS model |
-| --- | --- | --- |
-| `mae` (in `charges` units per customer per year) | **2,423.5** | 4,035.4 |
-| Cost-underestimation rate (`underestimation_rate`) | **26.1%** | 41.0% |
-| Average amount underestimated per customer per year | **1,098** | 2,275 |
-| For reference: `mae` of predicting the overall mean | 9,932.0 | n/a |
+| Measure (reserved sample, n = 134) | Similar-customers baseline | Current model (median regression) | Previous model (OLS) |
+| --- | --- | --- | --- |
+| `mae` (in `charges` units per customer per year) | **2,423.5** | 2,806.4 | 4,035.4 |
+| Cost-underestimation rate (`underestimation_rate`) | **26.1%** | 57.5% | 41.0% |
+| Average amount underestimated per customer per year | **1,098** | 1,628 | 2,275 |
+| For reference: `mae` of predicting the overall mean | 9,932.0 | n/a | n/a |
 
-The current OLS model does **not** beat the baseline: its MAE is 66% higher and it
+The current model does **not** beat the baseline: its MAE is 16% higher and it
 underestimates more customers. Every group in the baseline had matching past customers, so
 no fallback was needed. These values come from the historical dataset; the live rate must be
 re-measured on real sales quotes.
@@ -138,27 +139,33 @@ re-measured on real sales quotes.
   model misses it, so a run always says whether the model meets the MAE target
 - The 10% and 20% improvements are proposed targets, not measured company results
 
-#### Training loss vs. evaluation metric
+#### Training loss = evaluation metric
 
-The model is fitted with ordinary least squares (OLS), which minimises **squared** error and
-predicts the average cost. The case is judged on **MAE**, the average absolute error in
-`charges` units per customer, because that is the money the sales team gets wrong on a typical
-quote. The two do not reward the same thing: squared error gives large errors far more weight,
-so a few very expensive customers (mostly smokers with high BMI) pull the OLS fit, and a model
-with a good squared error can still have a poor MAE.
+The case is judged on **MAE**, the average absolute error in `charges` units per customer,
+because that is the money the sales team gets wrong on a typical quote. So the model is trained
+to minimise **absolute** error: median (least absolute deviation) regression, set as
+`model.objective: "absolute_error"` in `config.yaml`. Training, the quality gate and this README
+now use the same metric (`mae`), threshold (2,181.2) and direction (lower is better).
+`python -m src.main` logs a warning if the objective and the gate metric ever disagree, and
+`tests/test_train.py` fails if the project config does.
 
-We keep OLS for now because it is the notebook's agreed, explainable model, and we close the
-gap by **judging every run on MAE** through the quality gate, not on the loss the model was
-trained with. The current OLS fit fails that gate. Next options, in order: add the smoker ×
-BMI and smoker × age interactions the baseline groups capture, then try a model that
-minimises absolute error directly (median/quantile regression). Any replacement must pass the
-same gate.
+The notebook's ordinary least squares (OLS) minimised **squared** error instead, so a few very
+expensive customers (mostly smokers with high BMI) pulled the fit. Switching the objective cut
+the reserved-sample MAE from 4,035.4 to 2,806.4 (−30%), with the same features.
+
+**Trade-off the team must weigh:** a median model is too low for about half of all customers
+by design, so the business KPI got worse (57.5% underestimated, from 41.0%). MAE and the
+underestimation rate pull in opposite directions. If the KPI matters more than MAE, the gate
+should judge `underestimation_rate` (supported) and the model should predict a higher quantile;
+that is a business decision, not a technical one. The model still fails the MAE gate. Next
+option: add the smoker × BMI and smoker × age interactions the baseline groups capture. Any
+replacement must pass the same gate.
 
 ### Solution
 
 The sales team receives an estimate of what will be billed yearly for the person, to determine available insurance plans for the customer (in the future it could also be used to classify whether to provide coverage or not).
 
-The model predicts the amount billed from `age`, `sex`, `bmi`, `children`, `smoker` and `region`, on request.
+The model predicts the amount billed from `age`, `bmi`, `children`, `smoker` and `region`, on request. `sex` is not used (see Personal data).
 
 If the model is unavailable or unsure: fall back to generic plan options.
 
@@ -179,16 +186,17 @@ explicit legal basis (for example explicit consent), a data protection impact as
 before go-live, and only the fields the model really needs. The Kaggle training data has no
 names or IDs, but it holds the same health fields.
 
-Which fields we really need, based on the OLS fit on all development rows:
+Which fields we really need, based on the median-regression fit on all development rows
+(effects on the median cost):
 
 | Field | Sensitivity | Effect on `charges` (coefficient, p-value) | Decision |
 | --- | --- | --- | --- |
-| `smoker` | Health data | +23,450 for smokers, p < 0.001 (largest effect) | Needed |
-| `age` | Personal | +261 per year, p < 0.001 | Needed |
-| `bmi` | Health data | +338 per BMI point, p < 0.001 | Needed |
-| `children` | Personal | +436 per child, p = 0.003 | Needed (small effect, low sensitivity) |
-| `region` | Personal | Only `southeast` differs (−1,049, p = 0.039) | Under review; drop if a model without it passes the gate |
-| `sex` | Personal, protected characteristic | −17, p = 0.96 (no effect) | **Not needed.** Remove from `config.yaml` in the next model iteration |
+| `smoker` | Health data | +30,815 for smokers, p < 0.001 (largest effect) | Needed |
+| `age` | Personal | +264 per year, p < 0.001 | Needed |
+| `bmi` | Health data | +35 per BMI point, p < 0.001 | Needed for now: small on its own, but the baseline shows BMI matters for smokers; review after adding the smoker × BMI interaction |
+| `children` | Personal | +414 per child, p < 0.001 | Needed (small effect, low sensitivity) |
+| `region` | Personal | −274 to −656 versus northeast, p ≤ 0.008 | Under review; drop if a model without it passes the gate |
+| `sex` | Personal, protected characteristic | −405 for men, p < 0.001 in the model with `sex`; removing it raises MAE by only 30 (about 1%) | **Not used.** Removed from `config.yaml`: protected characteristic, tiny accuracy gain |
 
 What we do **not** collect or keep: names, contact details, ID or policy numbers, and any
 other health data. The model needs none of them. Inputs are used to produce a quote and are
@@ -210,17 +218,16 @@ All figures are measured on the same reserved sample (134 customers) and reprodu
 
 | Question | Evidence |
 | --- | --- |
-| Does the model beat the current method? | **No.** MAE 4,035.4 vs. 2,423.5 and 41.0% vs. 26.1% of customers underestimated |
-| What is at stake per customer? | The current method underestimates by 1,098 per customer per year on average; the OLS model by 2,275 |
+| Does the model beat the current method? | **No.** MAE 2,806.4 vs. 2,423.5 and 57.5% vs. 26.1% of customers underestimated |
+| What is at stake per customer? | The current method underestimates by 1,098 per customer per year on average; the current model by 1,628 (OLS: 2,275) |
 | What does it cost to run? | A full training run takes about 3 seconds and one prediction about 7 ms on a laptop; no paid infrastructure is used yet |
 | How much complexity does it add? | 11 Python modules, about 290 automated tests and one config file, maintained by the team |
 | What does the pipeline give even before the model wins? | A reproducible baseline, data validation, and a quality gate that stops any model that does not beat the current method by 10% |
 
 **What this means:** today the simple similar-customers method is both cheaper and more
 accurate, so the current model should not replace it. The value of the pipeline so far is that the
-comparison is automatic and repeatable: a better model (smoker × BMI and smoker × age
-interactions, then median/quantile regression, see above) can be adopted as soon as it passes the
-gate, and the team can see quickly if no model ever does. **Decision needed (team):** how long to
+comparison is automatic and repeatable: a better model (for example the smoker × BMI and smoker ×
+age interactions, see above) can be adopted as soon as it passes the gate, and the team can see quickly if no model ever does. **Decision needed (team):** how long to
 keep investing in models before keeping the similar-customers method instead.
 
 | Risk | Mitigation |
@@ -233,10 +240,10 @@ keep investing in models before keeping the similar-customers method instead.
 
 - **Context:** realistic target level (manual, pipeline or automated delivery) not chosen
 - **Problem:** pain point (what goes wrong with the current method) not stated; the baseline is measured on historical data only
-- **Model:** the current OLS model fails the MAE quality gate (4,035.4 vs. 2,181.2 required) and does not beat the similar-customers baseline; it is not fit for use
-- **Metrics:** `mae` does not measure the direction of errors, so the model could pass the gate while underestimating more customers (accepted risk, no mitigation yet)
-- **Solution:** legal or policy basis for using `sex` and `bmi` not documented; future coverage decisions in or out of scope not decided; person responsible for the final decision not named; no rule for what triggers the fallback; GitHub Pages cannot serve real-time predictions, so hosting must be revisited
-- **Data:** owner, licence and whether the data is simulated To be confirmed; label source not stated; retraining frequency not set, and labels only arrive after a full year of coverage; self-reported `smoker` and `bmi` not addressed; legal basis for processing health data and the impact assessment not yet done; `sex` still in the model although it is not needed
+- **Model:** the current model fails the MAE quality gate (2,806.4 vs. 2,181.2 required) and does not beat the similar-customers baseline; it is not fit for use
+- **Metrics:** `mae` does not measure the direction of errors; training on it made the model underestimate 57.5% of customers. Whether the gate should judge `mae` or `underestimation_rate` is not decided
+- **Solution:** legal or policy basis for using `bmi` not documented; future coverage decisions in or out of scope not decided; person responsible for the final decision not named; no rule for what triggers the fallback; GitHub Pages cannot serve real-time predictions, so hosting must be revisited
+- **Data:** owner, licence and whether the data is simulated To be confirmed; label source not stated; retraining frequency not set, and labels only arrive after a full year of coverage; self-reported `smoker` and `bmi` not addressed; legal basis for processing health data and the impact assessment not yet done; the raw and processed CSVs still contain `sex` (the model ignores it), so ingestion should drop unused fields
 - **Risks:** no data quality or operational risk listed; `mae` monitoring is delayed by about a year with no early-warning monitor; infrastructure cost conflicts with tools rated LOW and is not labelled as an estimate
 - **Key takeaway:** no reproducibility, testing or monitoring benefit named; mentions operating costs, which the KPI does not measure
 - **Limits and operations:** cost per prediction not measured; `mae` and KPI monitoring, the fallback rule and the prediction API are not implemented yet (next deliverable: automation)

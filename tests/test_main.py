@@ -121,3 +121,30 @@ def test_main_configures_logging_from_config_and_appends_each_run(tmp_path: Path
     assert text.count('INFO __main__: Quality gate passed') + text.count('INFO src.main: Quality gate passed') == 2
     for module in ('src.load_data', 'src.clean_data', 'src.validate', 'src.train'):
         assert f' {module}: ' in text, module
+
+
+# ---------- quality gate: a model that fails it is never saved ----------
+
+def test_failed_quality_gate_saves_no_model(tmp_path: Path, caplog):
+    """When the gate fails, the run stops and no model file is written."""
+    config = _write_pipeline_inputs(tmp_path, threshold=0.0)
+    with pytest.raises(SystemExit) as exc:
+        main(['--root', str(tmp_path), '--config', str(config)])
+    assert exc.value.code == 1
+    assert 'Quality gate failed' in caplog.text
+    assert not (tmp_path / 'out' / 'model.joblib').exists()
+    assert (tmp_path / 'out' / 'predictions.csv').exists()  # evaluation output is kept for diagnosis
+
+
+def test_failed_quality_gate_keeps_the_previously_approved_model(tmp_path: Path):
+    """A failing run leaves the model from the last passing run untouched."""
+    config = _write_pipeline_inputs(tmp_path, threshold=1e9)
+    main(['--root', str(tmp_path), '--config', str(config)])
+    model = tmp_path / 'out' / 'model.joblib'
+    approved = model.read_bytes()
+    # A different seed gives a different model, so an overwrite would change the file.
+    _edit_config(config, lambda cfg: (cfg['quality_gate'].update(threshold=0.0),
+                                      cfg['variables'].update(seed=48)))
+    with pytest.raises(SystemExit):
+        main(['--root', str(tmp_path), '--config', str(config)])
+    assert model.read_bytes() == approved

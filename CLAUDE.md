@@ -1,0 +1,12 @@
+## Rules
+- You will regiter who implemented the commit for accurate tracking.
+- You will never read from .env files, unless they are the example / template file.
+- Every new feature or fix will be worked on in a new branch created from dev.
+- When work on a feature is finished, you will open a PR to dev so someone can review and merge the changes.
+- Every implemented function will have industry-standard docstrings, describing what the function does, what it receives and what it returns.
+- Every module will have integration tests where integration with the next module will be tested.
+- Code must be properly refactored, following the DRY standard.
+- flake8 standards will always be followed when working with Python code.
+- Functions will have clear validation and error handling with clear error messages.
+- Commits will be done in parts to avoid pushing large changes at once, using proper version control.
+- Industry standard logging will be implemented per module using the python logging library, with configuration loaded from the config.yaml file by the config.py module.

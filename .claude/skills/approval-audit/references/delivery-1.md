@@ -12,14 +12,16 @@ Statuses for the report:
 Never mark a criterion Met on the script's PASS rows alone when this file lists a manual check.
 
 ## Contents
-1. [Modular pipeline](#1-modular-pipeline)
-2. [Configuration and secrets](#2-configuration-and-secrets)
-3. [Logging](#3-logging)
-4. [Testing](#4-testing)
-5. [Code quality and security](#5-code-quality-and-security)
-6. [Data versioning](#6-data-versioning)
-7. [Tracking and registry](#7-tracking-and-registry)
-8. [Quality gate](#8-quality-gate)
+- [Rubric: production-ready pipeline](#rubric-production-ready-pipeline)
+  - [Contents](#contents)
+  - [1. Modular pipeline](#1-modular-pipeline)
+  - [2. Configuration and secrets](#2-configuration-and-secrets)
+  - [3. Logging](#3-logging)
+  - [4. Testing](#4-testing)
+  - [5. Code quality and security](#5-code-quality-and-security)
+  - [6. Data versioning](#6-data-versioning)
+  - [7. Tracking and registry](#7-tracking-and-registry)
+  - [8. Quality gate](#8-quality-gate)
 
 ---
 
@@ -81,9 +83,9 @@ exit, not swallowed.
 handler opened in write mode, which erases earlier runs.
 
 ## 4. Testing
-**Bar:** 90 % branch coverage, every raise tested.
+**Bar:** 95 % branch coverage, every raise tested.
 
-**Met when** `pytest --cov=src --cov-branch` passes and reports at least 90 %, and every `raise`
+**Met when** `pytest --cov=src --cov-branch` passes and reports at least 95 %, and every `raise`
 in `src/` is triggered by a test that asserts it (`pytest.raises(...)`, ideally with `match=`).
 
 **Script proves:** the suite passes; the coverage percentage pytest reports with `--cov-branch`

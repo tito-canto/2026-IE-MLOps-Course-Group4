@@ -2,9 +2,9 @@
 evaluate.py  [Step 6: EVALUATE]
 ===============================
 Purpose   Score the fitted pipeline on data it has never seen
-Input     Fitted pipeline + X_eval, y_eval (validation split; test split once, at the end)
+Input     Fitted model + X_eval, y_eval (the test split, or the reserved sample for the gate)
 Output    Dictionary of plain numbers, e.g. {"r2": 0.78, "mae": 4180.5, "rmse": 5920.3}
-Called by main.py          Feeds  stage 3: the quality gate and experiment tracking
+Called by main.py          Feeds  enforce_quality_gate() (go/no-go), later experiment tracking
 
 Why it matters
 - Never score on training data: it hides overfitting
@@ -15,32 +15,59 @@ Tests     tests/test_evaluate.py (stage 2)
 
 Extracted from notebooks/Insurance_Single_OLS_Adapted.ipynb (sections 6, 8 and 9):
 - scores(): R2, MAE and RMSE of actual vs predicted charges
-- predict(): adds the intercept column for statsmodels OLS results, as predict_ols() did
+- predict(): one call for statsmodels OLS results (via train.predict_ols) and scikit-learn models
 """
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-import joblib
 import numpy as np
 import pandas as pd
-import statsmodels.api as sm
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
+from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.features import transform_saved_features
+from src.load_data import load_data
+from src.train import predict_ols
+from src.utils import load_model, run_command, write_csv
+
+logger = logging.getLogger(__name__)
+
+
+def underestimation_rate(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """Share of customers whose actual charges exceed the estimate: the business KPI.
+
+    An underestimated customer costs the company more than it planned for, so
+    this is the KPI in the README ("Goal and success metrics"), unlike MAE,
+    which ignores the direction of the error.
+
+    Args:
+        y_true: Actual target values.
+        y_pred: Estimated values, same length as ``y_true``.
+
+    Returns:
+        A share between 0 and 1, e.g. ``0.261`` for 26.1% of customers.
+    """
+    return float(np.mean(np.asarray(y_true) > np.asarray(y_pred)))
+
 
 METRICS = {
     "r2": r2_score,
     "mae": mean_absolute_error,
     "rmse": lambda y, p: float(np.sqrt(mean_squared_error(y, p))),
+    "underestimation_rate": underestimation_rate,
 }
 DEFAULT_METRICS = ("r2", "mae", "rmse")
 # Whether a smaller ("lower") or larger ("higher") value means a better model.
-GATE_DIRECTIONS = {"r2": "higher", "mae": "lower", "rmse": "lower"}
+GATE_DIRECTIONS = {"r2": "higher", "mae": "lower", "rmse": "lower", "underestimation_rate": "lower"}
+# File names written to --output-dir; they are the CLI's output contract, not settings.
+SCORES_FILE = "evaluation_scores.csv"
+PREDICTIONS_REPORT_FILE = "evaluation_predictions.csv"
 
 
 def predict(model: Any, X: pd.DataFrame) -> np.ndarray:
@@ -60,7 +87,7 @@ def predict(model: Any, X: pd.DataFrame) -> np.ndarray:
         ValueError: If ``X`` does not match the fitted design.
     """
     if isinstance(model, RegressionResultsWrapper):
-        X = sm.add_constant(X, has_constant="add")
+        return predict_ols(model, X)
     return np.asarray(model.predict(X), dtype=float)
 
 
@@ -75,7 +102,8 @@ def scores(
     Args:
         y_true: Actual target values.
         y_pred: Predicted values, same length as ``y_true``.
-        metrics: Metric names from ``METRICS`` (``"r2"``, ``"mae"``, ``"rmse"``).
+        metrics: Metric names from ``METRICS`` (``"r2"``, ``"mae"``, ``"rmse"``,
+            ``"underestimation_rate"``).
 
     Returns:
         ``{metric_name: value}``, e.g. ``{"mae": 4035.4}``.
@@ -176,9 +204,30 @@ def check_quality_gate(
             "direction": direction, "passed": bool(passed)}
 
 
-def prediction_report(
-    frame: pd.DataFrame, predicted: Sequence[float], target: str = "charges"
-) -> pd.DataFrame:
+def enforce_quality_gate(metrics: Mapping[str, float], cfg: Mapping[str, Any]) -> str:
+    """Apply the quality gate and stop the run if the model does not pass.
+
+    Args:
+        metrics: Scores returned by :func:`scores`, e.g. ``{"mae": 4035.4}``.
+        cfg: Loaded configuration containing a ``quality_gate`` section.
+
+    Returns:
+        A one-line summary of the passed gate, e.g.
+        ``"mae=2000.0000 (required <= 2181.2000)"``, for logging.
+
+    Raises:
+        ValueError: If the gate is misconfigured (see :func:`check_quality_gate`)
+            or the model fails it; the message starts with ``Quality gate failed``.
+    """
+    gate = check_quality_gate(metrics, cfg)
+    symbol = "<=" if gate["direction"] == "lower" else ">="
+    summary = f"{gate['metric']}={gate['value']:.4f} (required {symbol} {gate['threshold']:.4f})"
+    if not gate["passed"]:
+        raise ValueError(f"Quality gate failed: {summary}; the model is not good enough to use")
+    return summary
+
+
+def prediction_report(frame: pd.DataFrame, predicted: Sequence[float], target: str) -> pd.DataFrame:
     """Build the row-level error report from notebook section 9.
 
     Row-level errors show which customers the model under- or overestimates,
@@ -206,54 +255,86 @@ def prediction_report(
     return report
 
 
+def run(
+    config_path: Path,
+    data_path: Path,
+    model_path: Path | None = None,
+    output_dir: Path | None = None,
+) -> dict[str, float]:
+    """Score a saved model on a held-out CSV, optionally exporting the results.
+
+    Notebook bundles receive their saved encoding and imputation; ordinary
+    fitted pipelines receive the raw predictor columns. No preprocessing is
+    fitted here. Only load trusted joblib artifacts.
+
+    Args:
+        config_path: YAML settings file (``paths.model``, ``evaluation.metrics``;
+            ``data.target`` for models that are not bundles).
+        data_path: Held-out CSV including the target column; never training data.
+        model_path: Optional model file overriding ``paths.model``.
+        output_dir: Optional folder for ``evaluation_scores.csv`` and
+            ``evaluation_predictions.csv``.
+
+    Returns:
+        ``{metric_name: value}`` for the held-out rows.
+
+    Raises:
+        FileNotFoundError: If the config, model or data file does not exist.
+        ValueError: If a required setting is missing, the data has no target
+            column, or scoring fails (see :func:`scores`).
+        KeyError: If the data lacks a predictor column.
+    """
+    cfg = load_config(config_path)
+    require_settings(cfg, [] if model_path else ["paths.model"])
+    artifact = load_model(model_path or PROJECT_ROOT / cfg["paths"]["model"])
+    if isinstance(artifact, dict):
+        target, model = artifact["target"], artifact["model"]
+    else:
+        require_settings(cfg, ["data.target"])
+        target, model = cfg["data"]["target"], artifact
+
+    frame = load_data(data_path)
+    if target not in frame.columns:
+        raise ValueError(
+            f"Held-out data {data_path} has no target column {target!r}; "
+            "evaluation needs the actual values to score against"
+        )
+    if isinstance(artifact, dict):
+        X = transform_saved_features(artifact, frame)
+    else:
+        X = frame.drop(columns=[target])
+    predicted = predict(model, X)
+    result = scores(frame[target], predicted, metrics_from_config(cfg))
+    if output_dir is not None:
+        write_csv(pd.DataFrame([result]), output_dir / SCORES_FILE)
+        write_csv(prediction_report(frame, predicted, target), output_dir / PREDICTIONS_REPORT_FILE)
+    logger.info("Held-out metrics: %s", result)
+    return result
+
+
 def main(argv: Sequence[str] | None = None) -> dict[str, float]:
     """Evaluate a saved model on an explicitly supplied held-out CSV.
 
-    Run: python -m src.evaluate --data held_out.csv [--model model.joblib]
-    Notebook bundles receive their saved encoding and imputation; ordinary
-    fitted pipelines receive raw predictor columns. No preprocessing is fitted.
-    Only load trusted joblib artifacts.
+    Run: ``python -m src.evaluate --data held_out.csv [--model model.joblib] [--output-dir out]``.
 
     Args:
         argv: Command line arguments; ``None`` reads them from ``sys.argv``.
 
     Returns:
-        ``{metric_name: value}``, also printed as JSON. With ``--output-dir``,
-        scores and row-level predictions are written as CSVs.
+        ``{metric_name: value}``, also printed as JSON on standard output.
 
     Raises:
-        FileNotFoundError: If the config, model or data file does not exist.
-        KeyError: If the data lacks the target or a predictor column.
-        ValueError: If scoring fails (see :func:`scores`).
+        SystemExit: With code 2 for bad arguments, or code 1 if a file is
+            missing, the data is unusable or a setting is missing.
     """
-    from src.config import load_config
-
-    root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("--config", type=Path, default=root / "config.yaml")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--data", type=Path, required=True, help="Held-out CSV; never training data")
     parser.add_argument("--model", type=Path, help="Trusted joblib model or notebook bundle")
     parser.add_argument("--output-dir", type=Path, help="Optionally save metrics and prediction CSVs")
     args = parser.parse_args(argv)
-    cfg = load_config(args.config)
-    artifact = joblib.load(args.model or root / cfg["paths"]["model"])
-    frame = pd.read_csv(args.data)
-    if isinstance(artifact, dict):
-        target = artifact["target"]
-        X = transform_saved_features(artifact, frame)
-        model = artifact["model"]
-    else:
-        target = cfg.get("data", {}).get("target", "charges")
-        X = frame.drop(columns=[target])
-        model = artifact
-    predicted = predict(model, X)
-    result = scores(frame[target], predicted, metrics_from_config(cfg))
-    if args.output_dir is not None:
-        args.output_dir.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame([result]).to_csv(args.output_dir / "evaluation_scores.csv", index=False)
-        prediction_report(frame, predicted, target).to_csv(
-            args.output_dir / "evaluation_predictions.csv", index=False,
-        )
+    result = run_command(lambda: run(args.config, args.data, args.model, args.output_dir),
+                         args.config, PROJECT_ROOT, logger)
     print(json.dumps(result, allow_nan=False))
     return result
 

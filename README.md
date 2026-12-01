@@ -1,4 +1,4 @@
-# [Project name: to be decided]
+# Insurance Cost Prediction
 
 ## Setup
 
@@ -12,19 +12,24 @@ Run every command from the repository root.
    cd 2026-IE-MLOps-Course-Group4
    ```
 
-2. **Create and activate the environment** (Python 3.10, pinned packages, test and style tools)
+2. **Create and activate the environment** (Python 3.10.6, pinned packages, test and style tools)
 
    ```bash
    conda env create -f environment.yml
    conda activate insurance-mlops
    ```
 
-   To update an existing environment after `environment.yml` changes, run
+   To update an existing environment after the requirements change, run
    `conda env update -f environment.yml --prune`.
 
-   Without conda: use Python 3.11 or newer (some pins in `requirements.txt` need it), then
-   `python -m venv .venv`, activate it, and run
-   `pip install -r requirements.txt pytest-cov flake8`.
+   Without conda: use Python 3.10.6 (the version in `.python-version`), then
+   `python -m venv .venv`, activate it, and run `pip install -r requirements-dev.txt`.
+
+   Package versions are set in one place: `requirements.txt` lists what the pipeline needs
+   to run, and `requirements-dev.txt` adds notebooks, tests and flake8. `environment.yml`
+   only provides Python and pip, then installs `requirements-dev.txt`.
+   `tests/test_dependencies.py` fails if an import is missing from these files or a
+   version is not pinned with `==`.
 
 3. **Turn on commit attribution** (once per clone). Every commit then ends with an
    `Implemented-by: <name> <email>` line taken from your git config. Use the email on your
@@ -48,7 +53,7 @@ Run every command from the repository root.
 
    ```bash
    python -m pytest --cov=src --cov-branch
-   python -m flake8 --isolated --max-line-length=120 --extend-ignore=E203 src tests
+   python -m flake8 src tests          # settings in .flake8: 120-character lines, nothing ignored
    ```
 
 ## Running the pipeline
@@ -69,13 +74,15 @@ model is trained.
 
 Predictions from this command are held-out evaluation predictions. For new records use
 `python -m src.infer --data <new-records.csv>`. Each step can also run on its own:
-`python -m src.load_data`, `src.clean_data`, `src.validate`, `src.train` and
+`python -m src.load_data`, `src.clean_data`, `src.validate`, `src.train`, `src.baseline` and
 `python -m src.evaluate --data <held-out.csv>`. Raw data and generated outputs remain untracked.
+Every command logs to the console and appends to `logs/pipeline.log` (level and file are set
+in the `logging` section of `config.yaml`; the log file is git-ignored).
 
 `src/features.py` defines the shared feature recipe. Training selects the categorical
 reference levels on the training split, fits median imputation on the appropriate fit
-data, and saves the fitted recipe with the OLS model. Inference also accepts older
-bundles containing only the fitted imputer and frozen feature columns.
+data, and saves the fitted recipe with the OLS model, so inference repeats exactly
+what training did.
 
 > The insurance company should invest in an MLOps cost-prediction solution to reduce operational costs and improve accuracy over manual historical comparisons.
 
@@ -101,12 +108,15 @@ Today they determine this based on previous costs for customers with similar con
 mean `charges` of past customers with the same smoker status, age band (under 30, 30–39,
 40–49, 50+) and BMI band (WHO: under 18.5, 18.5–25, 25–30, 30+). Past customers are the
 development rows; the estimate is scored on the reserved sample (134 customers, seed 47),
-the same rows the model's quality gate uses.
+the same rows the model's quality gate uses. The method is implemented in `src/baseline.py`
+(settings in the `baseline` section of `config.yaml`): `python -m src.baseline` reproduces the
+numbers below, and every `python -m src.main` run logs it next to the model.
 
 | Measure (reserved sample, n = 134) | Similar-customers baseline | Current OLS model |
 | --- | --- | --- |
 | `mae` (in `charges` units per customer per year) | **2,423.5** | 4,035.4 |
-| Cost-underestimation rate | **26.1%** | 41.0% |
+| Cost-underestimation rate (`underestimation_rate`) | **26.1%** | 41.0% |
+| Average amount underestimated per customer per year | **1,098** | 2,275 |
 | For reference: `mae` of predicting the overall mean | 9,932.0 | n/a |
 
 The current OLS model does **not** beat the baseline: its MAE is 66% higher and it
@@ -118,10 +128,10 @@ re-measured on real sales quotes.
 
 | Type | Metric (exact name) | Baseline | Target or threshold |
 | --- | --- | --- | --- |
-| Business KPI | Customer cost-underestimation rate (percentage of customers whose actual medical charges exceed the estimated coverage cost) | 26.1% (historical data) | At least 20% below the baseline rate, i.e. 20.9% or lower, within 6 months of deployment (proposed target) |
+| Business KPI | Customer cost-underestimation rate (percentage of customers whose actual medical charges exceed the estimated coverage cost) | 26.1% (historical data) | At least 20% below the baseline rate, i.e. 20.9% or lower, within 6 months of deployment (proposed target). Computed on every run as `underestimation_rate` |
 | ML metric (quality gate) | `mae` on the reserved sample | 2,423.5 (similar-customers method) | `model_mae <= 0.90 * baseline_mae` = **2,181.2**, enforced as `quality_gate` in `config.yaml` |
-| Limit | Response time | n/a | Under 1 second |
-| Limit | Cost per prediction | n/a | Under $0.01 |
+| Limit | Response time | 7.4 ms median per prediction (measured on a laptop) | Under 1 second, enforced by `tests/test_infer.py` |
+| Limit | Cost per prediction | Not measured yet | Under $0.01 |
 
 - Both `mae` values are calculated on the same reserved sample, so the comparison is fair
 - Every `python -m src.main` run checks the gate and stops with `Quality gate failed` when the
@@ -189,9 +199,29 @@ less can leak.
 
 ### Value, cost and risks
 
-- **Benefit over a non-AI approach:** more accurate cost estimates than manually selecting customers with similar characteristics, reducing financial losses from underestimating coverage costs. Measured by a 20% reduction in the customer cost-underestimation rate
+- **Target benefit over a non-AI approach (not achieved yet, see the evidence below):** more accurate cost estimates than manually selecting customers with similar characteristics, reducing financial losses from underestimating coverage costs. Measured by a 20% reduction in the customer cost-underestimation rate
 - **Rough cost:** 1 data scientist or ML engineer, 1 data engineer and 1 sales stakeholder; Python, scikit-learn and existing company infrastructure; approximately 6 to 8 weeks
 - **Scales to:** other insurance products, geographical regions, customer segments and claims-cost forecasting
+
+#### Is the MLOps investment worth it? Evidence so far
+
+All figures are measured on the same reserved sample (134 customers) and reproduced by
+`python -m src.baseline` and `python -m src.main`.
+
+| Question | Evidence |
+| --- | --- |
+| Does the model beat the current method? | **No.** MAE 4,035.4 vs. 2,423.5 and 41.0% vs. 26.1% of customers underestimated |
+| What is at stake per customer? | The current method underestimates by 1,098 per customer per year on average; the OLS model by 2,275 |
+| What does it cost to run? | A full training run takes about 3 seconds and one prediction about 7 ms on a laptop; no paid infrastructure is used yet |
+| How much complexity does it add? | 11 Python modules, about 290 automated tests and one config file, maintained by the team |
+| What does the pipeline give even before the model wins? | A reproducible baseline, data validation, and a quality gate that stops any model that does not beat the current method by 10% |
+
+**What this means:** today the simple similar-customers method is both cheaper and more
+accurate, so the current model should not replace it. The value of the pipeline so far is that the
+comparison is automatic and repeatable: a better model (smoker × BMI and smoker × age
+interactions, then median/quantile regression, see above) can be adopted as soon as it passes the
+gate, and the team can see quickly if no model ever does. **Decision needed (team):** how long to
+keep investing in models before keeping the similar-customers method instead.
 
 | Risk | Mitigation |
 | --- | --- |
@@ -201,12 +231,12 @@ less can leak.
 
 ### Open gaps
 
-- **Project name:** not decided
 - **Context:** realistic target level (manual, pipeline or automated delivery) not chosen
-- **Problem:** pain point (what goes wrong with the current method) not stated; the baseline is measured on historical data only and is computed by a one-off analysis, not yet a pipeline step
+- **Problem:** pain point (what goes wrong with the current method) not stated; the baseline is measured on historical data only
 - **Model:** the current OLS model fails the MAE quality gate (4,035.4 vs. 2,181.2 required) and does not beat the similar-customers baseline; it is not fit for use
 - **Metrics:** `mae` does not measure the direction of errors, so the model could pass the gate while underestimating more customers (accepted risk, no mitigation yet)
 - **Solution:** legal or policy basis for using `sex` and `bmi` not documented; future coverage decisions in or out of scope not decided; person responsible for the final decision not named; no rule for what triggers the fallback; GitHub Pages cannot serve real-time predictions, so hosting must be revisited
 - **Data:** owner, licence and whether the data is simulated To be confirmed; label source not stated; retraining frequency not set, and labels only arrive after a full year of coverage; self-reported `smoker` and `bmi` not addressed; legal basis for processing health data and the impact assessment not yet done; `sex` still in the model although it is not needed
 - **Risks:** no data quality or operational risk listed; `mae` monitoring is delayed by about a year with no early-warning monitor; infrastructure cost conflicts with tools rated LOW and is not labelled as an estimate
-- **Key takeaway:** client not named; no reproducibility, testing or monitoring benefit named; mentions operating costs, which the KPI does not measure
+- **Key takeaway:** no reproducibility, testing or monitoring benefit named; mentions operating costs, which the KPI does not measure
+- **Limits and operations:** cost per prediction not measured; `mae` and KPI monitoring, the fallback rule and the prediction API are not implemented yet (next deliverable: automation)

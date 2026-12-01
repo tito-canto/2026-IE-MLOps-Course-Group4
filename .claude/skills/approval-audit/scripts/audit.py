@@ -21,9 +21,10 @@ from pathlib import Path
 from types import ModuleType
 
 import delivery_1
+import delivery_2
 from common import Check, Repo
 
-RUBRICS: dict[str, ModuleType] = {module.ID: module for module in (delivery_1,)}
+RUBRICS: dict[str, ModuleType] = {module.ID: module for module in (delivery_1, delivery_2)}
 
 
 def to_markdown(rubric: ModuleType, checks: list[Check]) -> str:

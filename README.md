@@ -43,7 +43,7 @@ Run every command from the repository root.
 
    ```bash
    python -m pytest --cov=src --cov-branch
-   python -m flake8 --isolated --max-line-length=120 --extend-ignore=E203 src tests
+   python -m flake8 src tests          # settings in .flake8: 120-character lines, nothing ignored
    ```
 
 ## Running the pipeline

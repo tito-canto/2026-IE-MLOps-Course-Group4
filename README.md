@@ -26,15 +26,25 @@ Run every command from the repository root.
    `python -m venv .venv`, activate it, and run
    `pip install -r requirements.txt pytest-cov flake8`.
 
-3. **Add the data.** Download `insurance.csv` from
+3. **Turn on commit attribution** (once per clone). Every commit then ends with an
+   `Implemented-by: <name> <email>` line taken from your git config. Use the email on your
+   GitHub account, so GitHub also links the commit to your profile.
+
+   ```bash
+   git config core.hooksPath .githooks
+   git config user.name "Your Name"
+   git config user.email "the-email-on-your-github-account"
+   ```
+
+4. **Add the data.** Download `insurance.csv` from
    [Kaggle](https://www.kaggle.com/datasets/mosapabdelghany/medical-insurance-cost-dataset)
    and save it as `data/raw/insurance.csv`. The `data/` folders are git-ignored, so the file
    is never committed. You can also keep it elsewhere and pass `--data` (see below).
 
-4. **Secrets.** None are needed yet. `.env.example` lists the names that later stages will
+5. **Secrets.** None are needed yet. `.env.example` lists the names that later stages will
    need; copy it to `.env` and fill in values only when a stage asks for them. Never commit `.env`.
 
-5. **Check the setup.** Both commands should finish without errors:
+6. **Check the setup.** Both commands should finish without errors:
 
    ```bash
    python -m pytest --cov=src --cov-branch

@@ -31,7 +31,7 @@ is missing, install it into that same environment rather than a separate one, th
 `--skip-tests` gives a fast partial run, but never grade criterion 4 from it.
 
 ### 3. Judge each criterion
-Read `references/criteria.md`. For each of the 8 criteria it gives the bar, what the script
+Read `references/delivery-1.md`. For each of the 8 criteria it gives the bar, what the script
 already proves, and the checks that need your judgement (for example whether `main.py` only
 orchestrates, whether a WARN-listed constant is a tunable setting, whether a raise is asserted
 and not just executed). Do those checks by reading the code; the script's PASS rows are
@@ -93,4 +93,4 @@ guessing.
 
 - `scripts/audit.py`: read-only evidence collector; `--json`, `--skip-tests`, `--strict`
   (exit code 1 if any check fails, for CI).
-- `references/criteria.md`: the bar, manual checks and common failures for each criterion.
+- `references/delivery-1.md`: the bar, manual checks and common failures for each criterion.

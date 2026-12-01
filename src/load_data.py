@@ -26,7 +26,7 @@ from typing import Sequence
 import pandas as pd
 
 from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
-from src.utils import exit_on_error
+from src.utils import run_command
 
 logger = logging.getLogger(__name__)
 
@@ -132,8 +132,7 @@ def main(argv: Sequence[str] | None = None) -> pd.DataFrame:
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="Path to config.yaml")
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT, help="Base folder for config paths")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    return exit_on_error(lambda: run(args.config, args.root), logger)
+    return run_command(lambda: run(args.config, args.root), args.config, args.root, logger)
 
 
 if __name__ == "__main__":

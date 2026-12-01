@@ -34,7 +34,7 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.features import transform_saved_features
 from src.load_data import load_data
-from src.utils import exit_on_error, load_model, write_csv
+from src.utils import load_model, run_command, write_csv
 
 logger = logging.getLogger(__name__)
 
@@ -312,7 +312,8 @@ def main(argv: Sequence[str] | None = None) -> dict[str, float]:
     parser.add_argument("--model", type=Path, help="Trusted joblib model or notebook bundle")
     parser.add_argument("--output-dir", type=Path, help="Optionally save metrics and prediction CSVs")
     args = parser.parse_args(argv)
-    result = exit_on_error(lambda: run(args.config, args.data, args.model, args.output_dir), logger)
+    result = run_command(lambda: run(args.config, args.data, args.model, args.output_dir),
+                         args.config, PROJECT_ROOT, logger)
     print(json.dumps(result, allow_nan=False))
     return result
 

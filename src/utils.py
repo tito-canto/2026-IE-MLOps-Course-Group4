@@ -6,6 +6,8 @@ from typing import Any, Callable, Iterable, Mapping, TypeVar
 import joblib
 import pandas as pd
 
+from src.config import load_config, setup_logging
+
 PREDICTIONS_FILE = "predictions.csv"
 # Errors a user can fix (bad file, bad data, bad config); anything else is a bug and keeps its traceback.
 PIPELINE_ERRORS = (OSError, ValueError, KeyError)
@@ -35,6 +37,38 @@ def exit_on_error(action: Callable[[], T], logger: logging.Logger) -> T:
     except PIPELINE_ERRORS as exc:
         logger.error("Stopped: %s", exc)
         raise SystemExit(1) from exc
+
+
+def run_command(action: Callable[[], T], config_path: Path, root: Path, logger: logging.Logger) -> T:
+    """Run a command line stage: configure logging from the config, then run the action.
+
+    Every ``python -m src.<module>`` entry point goes through this, so all
+    stages log with the same level, format and file (``logging`` section of
+    the config) and stop the same way on errors (see :func:`exit_on_error`).
+
+    Args:
+        action: Zero-argument callable doing the work, e.g. ``lambda: run(path)``.
+        config_path: YAML settings file whose ``logging`` section is applied.
+        root: Folder that a relative ``logging.log_file`` resolves against.
+        logger: Logger of the calling module.
+
+    Returns:
+        Whatever ``action`` returns.
+
+    Raises:
+        SystemExit: With code 1 if the config cannot be read or ``action``
+            raises one of ``PIPELINE_ERRORS``.
+    """
+    def configured() -> T:
+        """Apply the config's logging settings, then run the action.
+
+        Returns:
+            Whatever ``action`` returns.
+        """
+        setup_logging(load_config(Path(config_path)), root)
+        return action()
+
+    return exit_on_error(configured, logger)
 
 
 def predictions_path(root: Path, paths: Mapping[str, Any]) -> Path:

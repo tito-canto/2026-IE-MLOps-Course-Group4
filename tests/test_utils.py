@@ -11,7 +11,7 @@ from src.infer import infer
 from src.load_data import load_data
 from src.train import save_model, train_model
 from src.utils import (
-    PREDICTIONS_FILE, check_output_paths, exit_on_error, load_model, predictions_path, write_csv,
+    PREDICTIONS_FILE, check_output_paths, exit_on_error, load_model, predictions_path, run_command, write_csv,
 )
 
 
@@ -166,3 +166,24 @@ def test_exit_on_error_lets_programming_errors_keep_their_traceback():
 
     with pytest.raises(TypeError, match="bug"):
         exit_on_error(broken, logging.getLogger("test"))
+
+
+# ---------- run_command ----------
+
+def test_run_command_applies_the_config_logging_level_and_returns_the_result(tmp_path, monkeypatch):
+    """The config's logging.level is applied before the action runs."""
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "level", root.level)
+    config = tmp_path / "config.yaml"
+    config.write_text("logging:\n  level: WARNING\n", encoding="utf-8")
+    assert run_command(lambda: logging.getLogger().level, config, tmp_path, logging.getLogger("t")) == logging.WARNING
+
+
+def test_run_command_exits_cleanly_when_the_config_is_missing(tmp_path, caplog):
+    """A missing config file ends with exit code 1, and the action never runs."""
+    calls = []
+    with pytest.raises(SystemExit) as exc:
+        run_command(lambda: calls.append(1), tmp_path / "missing.yaml", tmp_path, logging.getLogger("t"))
+    assert exc.value.code == 1
+    assert calls == []
+    assert "missing.yaml" in caplog.text

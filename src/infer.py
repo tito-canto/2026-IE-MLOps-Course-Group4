@@ -34,7 +34,7 @@ from src.features import transform_saved_features
 from src.train import predict_ols
 from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.load_data import load_data
-from src.utils import check_output_paths, exit_on_error, load_model, predictions_path, write_csv
+from src.utils import check_output_paths, load_model, predictions_path, run_command, write_csv
 
 logger = logging.getLogger(__name__)
 
@@ -133,9 +133,8 @@ def main(argv: Sequence[str] | None = None) -> pd.DataFrame:
     parser.add_argument("--model", type=Path, help="Override the configured model path")
     parser.add_argument("--output", type=Path, help="Override the prediction CSV path")
     args = parser.parse_args(argv)
-    result = exit_on_error(
-        lambda: run(args.config, args.data, args.root, args.model, args.output), logger
-    )
+    result = run_command(lambda: run(args.config, args.data, args.root, args.model, args.output),
+                         args.config, args.root, logger)
     print(f"Wrote {len(result)} predictions")
     return result
 

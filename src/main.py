@@ -7,12 +7,12 @@ from pathlib import Path
 from typing import Sequence
 
 from src.clean_data import clean_data
-from src.config import COLUMN_SETTINGS, DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings, setup_logging
+from src.config import COLUMN_SETTINGS, DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.evaluate import enforce_quality_gate, metrics_from_config, scores
 from src.infer import infer
 from src.load_data import audit_data, load_data
 from src.train import save_model, train_model
-from src.utils import check_output_paths, exit_on_error, load_model, predictions_path, write_csv
+from src.utils import check_output_paths, load_model, predictions_path, run_command, write_csv
 from src.validate import validate_data, validation_rules
 
 logger = logging.getLogger(__name__)
@@ -82,16 +82,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument('--data', type=Path, help='Override the configured raw CSV path')
     args = parser.parse_args(argv)
 
-    def pipeline() -> dict[str, float]:
-        """Configure logging from the config, then run every stage.
-
-        Returns:
-            Reserved-sample metrics from :func:`run`.
-        """
-        setup_logging(load_config(args.config), args.root)
-        return run(args.config, args.root, args.data)
-
-    exit_on_error(pipeline, logger)
+    run_command(lambda: run(args.config, args.root, args.data), args.config, args.root, logger)
 
 
 if __name__ == '__main__':

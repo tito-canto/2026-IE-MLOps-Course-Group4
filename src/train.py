@@ -46,7 +46,7 @@ from sklearn.compose import ColumnTransformer
 
 from src.config import COLUMN_SETTINGS, DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.features import build_feature_recipe, prepare_features, select_feature_columns
-from src.utils import exit_on_error
+from src.utils import run_command
 
 logger = logging.getLogger(__name__)
 
@@ -390,8 +390,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--root", type=Path, default=PROJECT_ROOT, help="Base folder for the paths in the config"
     )
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    exit_on_error(lambda: run(args.config, root=args.root), logger)
+    run_command(lambda: run(args.config, root=args.root), args.config, args.root, logger)
 
 
 if __name__ == "__main__":

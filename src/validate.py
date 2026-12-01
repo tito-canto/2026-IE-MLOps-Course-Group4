@@ -36,7 +36,7 @@ from typing import Any, Mapping, Sequence
 
 import pandas as pd
 
-from src.config import load_config
+from src.config import load_config, require_settings
 
 logger = logging.getLogger(__name__)
 
@@ -211,9 +211,10 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = ROOT) -> bool:
 
     Raises:
         FileNotFoundError: If the config or processed CSV does not exist.
-        ValueError: If any validation rule fails.
+        ValueError: If a required setting is missing or any validation rule fails.
     """
     cfg = load_config(Path(config_path))
+    require_settings(cfg, ["paths.processed_data", "data.required_columns", "data.target", "data.numeric"])
     processed_path = root / cfg["paths"]["processed_data"]
     data_cfg = cfg["data"]
 

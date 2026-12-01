@@ -44,7 +44,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
 
-from src.config import load_config
+from src.config import COLUMN_SETTINGS, load_config, require_settings
 from src.features import build_feature_recipe, prepare_features, select_feature_columns
 
 logger = logging.getLogger(__name__)
@@ -344,9 +344,11 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = ROOT) -> TrainingR
 
     Raises:
         FileNotFoundError: If the config or processed CSV does not exist.
-        ValueError: If the saved model does not reproduce the fitted model.
+        ValueError: If a required setting is missing, or the saved model does
+            not reproduce the fitted model.
     """
     cfg = load_config(Path(config_path))
+    require_settings(cfg, [*COLUMN_SETTINGS, "paths.processed_data", "paths.model", "variables.seed"])
     processed_path = root / cfg["paths"]["processed_data"]
     model_path = root / cfg["paths"]["model"]
     data_cfg = cfg["data"]

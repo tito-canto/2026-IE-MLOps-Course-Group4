@@ -54,26 +54,45 @@ def test_main_stops_when_quality_gate_fails(tmp_path: Path, caplog):
     assert 'Quality gate failed' in caplog.text
 
 
-def test_main_missing_input_stops(tmp_path: Path):
-    """A missing raw file exits with code 1 instead of a traceback."""
-    config = tmp_path / 'config.yaml'
-    cfg = {'paths': {'raw_data': 'missing.csv', 'processed_data': 'clean.csv',
-                     'model': 'model.joblib', 'predictions': 'out'},
-           'data': {'required_columns': []}}
+def _edit_config(config: Path, edit) -> None:
+    """Load ``config``, apply ``edit(cfg)`` in place and write it back."""
+    cfg = yaml.safe_load(config.read_text(encoding='utf-8'))
+    edit(cfg)
     config.write_text(yaml.safe_dump(cfg), encoding='utf-8')
+
+
+def test_main_missing_input_stops(tmp_path: Path, caplog):
+    """A missing raw file exits with code 1 and a clear message instead of a traceback."""
+    config = _write_pipeline_inputs(tmp_path, threshold=1e9)
+    _edit_config(config, lambda cfg: cfg['paths'].update(raw_data='missing.csv'))
     with pytest.raises(SystemExit) as exc:
         main(['--root', str(tmp_path), '--config', str(config)])
     assert exc.value.code == 1
+    assert 'Raw data file not found' in caplog.text
 
 
-def test_main_refuses_to_overwrite_raw_data(tmp_path: Path):
+def test_main_refuses_to_overwrite_raw_data(tmp_path: Path, caplog):
     """An output path equal to the raw data stops the run before anything is written."""
+    config = _write_pipeline_inputs(tmp_path, threshold=1e9)
+    _edit_config(config, lambda cfg: cfg['paths'].update(processed_data='raw.csv'))
     raw = tmp_path / 'raw.csv'
-    raw.write_text('original', encoding='utf-8')
-    config = tmp_path / 'config.yaml'
-    cfg = {'paths': {'raw_data': 'raw.csv', 'processed_data': 'raw.csv',
-                     'model': 'model.joblib', 'predictions': 'out'}, 'data': {}}
-    config.write_text(yaml.safe_dump(cfg), encoding='utf-8')
+    before = raw.read_bytes()
     with pytest.raises(SystemExit):
         main(['--root', str(tmp_path), '--config', str(config)])
-    assert raw.read_text(encoding='utf-8') == 'original'
+    assert raw.read_bytes() == before
+    assert 'must not overwrite' in caplog.text
+
+
+def test_main_lists_every_missing_setting(tmp_path: Path, caplog):
+    """A config without required settings names all of them in one message."""
+    config = _write_pipeline_inputs(tmp_path, threshold=1e9)
+
+    def drop_settings(cfg):
+        """Remove the seed and the numeric column list."""
+        del cfg['variables']['seed'], cfg['data']['numeric']
+
+    _edit_config(config, drop_settings)
+    with pytest.raises(SystemExit) as exc:
+        main(['--root', str(tmp_path), '--config', str(config)])
+    assert exc.value.code == 1
+    assert "missing required settings: ['data.numeric', 'variables.seed']" in caplog.text

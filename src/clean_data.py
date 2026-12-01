@@ -34,7 +34,7 @@ from typing import Sequence
 
 import pandas as pd
 
-from src.config import load_config
+from src.config import COLUMN_SETTINGS, load_config, require_settings
 from src.load_data import load_data
 from src.utils import write_csv
 
@@ -126,10 +126,12 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = ROOT) -> pd.DataFr
     Raises:
         FileNotFoundError: If the config or raw CSV does not exist.
         IsADirectoryError: If the raw data path is a folder.
-        ValueError: If the raw CSV is empty or lacks a ``data.required_columns`` column.
+        ValueError: If a required setting is missing, or the raw CSV is empty or
+            lacks a ``data.required_columns`` column.
         KeyError: If the config lacks a required key or the data a cleaning column.
     """
     cfg = load_config(Path(config_path))
+    require_settings(cfg, [*COLUMN_SETTINGS, "paths.raw_data", "paths.processed_data"])
     raw_path = root / cfg["paths"]["raw_data"]
     processed_path = root / cfg["paths"]["processed_data"]
     data_cfg = cfg["data"]

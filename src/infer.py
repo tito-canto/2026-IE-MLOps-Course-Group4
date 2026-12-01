@@ -32,7 +32,7 @@ import pandas as pd
 from src.clean_data import coerce_types
 from src.features import transform_saved_features
 from src.train import predict_ols
-from src.config import load_config
+from src.config import load_config, require_settings
 from src.utils import check_output_paths, predictions_path, write_csv
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -97,6 +97,8 @@ def main(argv: Sequence[str] | None = None) -> pd.DataFrame:
     parser.add_argument("--output", type=Path, help="Override the prediction CSV path")
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
+    require_settings(cfg, ([] if args.model else ["paths.model"])
+                     + ([] if args.output else ["paths.predictions"]))
     model_path = args.model or args.root / cfg["paths"]["model"]
     output_path = args.output or predictions_path(args.root, cfg["paths"])
     check_output_paths([output_path], [args.data, model_path, args.config])

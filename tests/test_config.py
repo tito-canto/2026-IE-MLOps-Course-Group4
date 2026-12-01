@@ -3,7 +3,7 @@ import logging
 
 import pytest
 
-from src.config import load_config, setup_logging
+from src.config import load_config, require_settings, setup_logging
 
 
 @pytest.fixture
@@ -83,3 +83,16 @@ def test_setup_logging_rejects_an_unknown_level():
     """An unknown level name raises a ValueError listing the valid names."""
     with pytest.raises(ValueError, match="logging.level must be one of"):
         setup_logging({"logging": {"level": "LOUD"}})
+
+
+def test_require_settings_passes_when_every_setting_is_present():
+    """Present nested settings, including falsy values like 0 or [], pass."""
+    cfg = {"paths": {"model": "m.joblib"}, "variables": {"seed": 0}, "data": {"numeric": []}}
+    require_settings(cfg, ["paths.model", "variables.seed", "data.numeric"])
+
+
+def test_require_settings_lists_every_missing_or_null_setting():
+    """Missing sections, missing keys and null values are all reported together."""
+    cfg = {"paths": {"model": None}, "data": "not a section"}
+    with pytest.raises(ValueError, match=r"\['paths.model', 'data.target', 'variables.seed'\]"):
+        require_settings(cfg, ["paths.model", "data.target", "variables.seed"])

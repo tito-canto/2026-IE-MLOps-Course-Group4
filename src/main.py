@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Sequence
 
 from src.clean_data import clean_data
-from src.config import load_config, setup_logging
+from src.config import COLUMN_SETTINGS, load_config, require_settings, setup_logging
 from src.evaluate import enforce_quality_gate, metrics_from_config, scores
 from src.infer import infer
 from src.load_data import audit_data, load_data
@@ -31,10 +31,13 @@ def run(config_path: Path, root: Path = ROOT, raw_path: Path | None = None) -> d
         Reserved-sample metrics, e.g. ``{"mae": 4035.4}``, when the gate passes.
 
     Raises:
-        ValueError: If paths collide, data is invalid, the gate is misconfigured,
-            or the model fails the quality gate.
+        ValueError: If a required setting is missing, paths collide, data is
+            invalid, the gate is misconfigured, or the model fails the quality gate.
     """
     cfg = load_config(config_path)
+    require_settings(cfg, [*COLUMN_SETTINGS, 'data.required_columns', 'variables.seed',
+                           'paths.processed_data', 'paths.model', 'paths.predictions',
+                           *([] if raw_path is not None else ['paths.raw_data'])])
     paths, data = cfg['paths'], cfg['data']
     source = raw_path if raw_path is not None else root / paths['raw_data']
     processed_path, model_path = root / paths['processed_data'], root / paths['model']

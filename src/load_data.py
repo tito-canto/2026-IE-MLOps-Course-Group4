@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.config import load_config
+from src.config import load_config, require_settings
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +110,7 @@ def main() -> pd.DataFrame:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     cfg = load_config(args.config)
+    require_settings(cfg, ["paths.raw_data"])
     raw_path = PROJECT_ROOT / cfg["paths"]["raw_data"]
     required = cfg.get("data", {}).get("required_columns")
 

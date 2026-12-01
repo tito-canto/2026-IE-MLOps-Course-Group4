@@ -42,6 +42,66 @@ from src.utils import run_command
 logger = logging.getLogger(__name__)
 
 
+def schema_errors(
+    df: pd.DataFrame,
+    required_columns: Sequence[str],
+    target: str,
+    numeric: Sequence[str],
+    expected_rows: int | None = None,
+) -> list[str]:
+    """Check the columns, row count, numeric types and target completeness.
+
+    Args:
+        df: Cleaned data.
+        required_columns: Columns that must be present.
+        target: Target column; it must be present, numeric and never missing.
+        numeric: Columns that must be present and numeric.
+        expected_rows: Exact row count required, or ``None`` to skip the check.
+
+    Returns:
+        One message per failed rule, e.g. ``"Expected 1338 rows, found 3"``;
+        empty when the schema is valid.
+    """
+    numeric_columns = list(numeric) + [target]
+    expected_columns = list(dict.fromkeys(list(required_columns) + numeric_columns))
+    present = [col for col in numeric_columns if col in df.columns]
+    checks = [
+        ("Missing required columns", [col for col in expected_columns if col not in df.columns]),
+        ("Columns must be numeric", [col for col in present if not pd.api.types.is_numeric_dtype(df[col])]),
+    ]
+    errors = [f"{label}: {columns}" for label, columns in checks if columns]
+    if df.empty:
+        errors.append("Dataset has no rows")
+    if expected_rows is not None and len(df) != expected_rows:
+        errors.append(f"Expected {expected_rows} rows, found {len(df)}")
+    missing_targets = int(df[target].isna().sum()) if target in df.columns else 0
+    if missing_targets:
+        errors.append(f"Target '{target}' has {missing_targets} missing values")
+    return errors
+
+
+def check_range_rule(column: str, bounds: Any) -> tuple[float | None, float | None]:
+    """Validate one ``validation.ranges`` entry from the config.
+
+    Args:
+        column: Column the rule applies to, used in the error message.
+        bounds: The configured value; must be a ``[min, max]`` pair, where
+            ``None`` leaves that side open.
+
+    Returns:
+        ``(low, high)``.
+
+    Raises:
+        ValueError: If ``bounds`` is not a two-item list or min > max.
+    """
+    if not isinstance(bounds, Sequence) or isinstance(bounds, str) or len(bounds) != 2:
+        raise ValueError(f"validation.ranges.{column} must be [min, max], got {bounds!r}")
+    low, high = bounds
+    if low is not None and high is not None and low > high:
+        raise ValueError(f"validation.ranges.{column} has min {low} > max {high}")
+    return low, high
+
+
 def range_errors(df: pd.DataFrame, ranges: Mapping[str, Sequence[float | None]]) -> list[str]:
     """Check numeric columns against inclusive ``[min, max]`` business-rule bounds.
 
@@ -63,11 +123,7 @@ def range_errors(df: pd.DataFrame, ranges: Mapping[str, Sequence[float | None]])
     """
     errors = []
     for column, bounds in ranges.items():
-        if not isinstance(bounds, Sequence) or isinstance(bounds, str) or len(bounds) != 2:
-            raise ValueError(f"validation.ranges.{column} must be [min, max], got {bounds!r}")
-        low, high = bounds
-        if low is not None and high is not None and low > high:
-            raise ValueError(f"validation.ranges.{column} has min {low} > max {high}")
+        low, high = check_range_rule(column, bounds)
         if column not in df.columns or not pd.api.types.is_numeric_dtype(df[column]):
             continue
         values = df[column].dropna()
@@ -158,34 +214,11 @@ def validate_data(
             row count, non-numeric columns, missing target values, values
             outside a range, unknown categories), or if a range rule is malformed.
     """
-    numeric_columns = list(numeric) + [target]
-    expected_columns = list(dict.fromkeys(list(required_columns) + numeric_columns))
-    errors = []
-
-    missing_columns = [col for col in expected_columns if col not in df.columns]
-    if missing_columns:
-        errors.append(f"Missing required columns: {missing_columns}")
-
-    if df.empty:
-        errors.append("Dataset has no rows")
-    if expected_rows is not None and len(df) != expected_rows:
-        errors.append(f"Expected {expected_rows} rows, found {len(df)}")
-
-    non_numeric = [
-        col
-        for col in numeric_columns
-        if col in df.columns and not pd.api.types.is_numeric_dtype(df[col])
-    ]
-    if non_numeric:
-        errors.append(f"Columns must be numeric: {non_numeric}")
-
-    if target in df.columns:
-        missing_targets = int(df[target].isna().sum())
-        if missing_targets:
-            errors.append(f"Target '{target}' has {missing_targets} missing values")
-
-    errors += range_errors(df, ranges or {})
-    errors += category_errors(df, allowed_values or {})
+    errors = (
+        schema_errors(df, required_columns, target, numeric, expected_rows)
+        + range_errors(df, ranges or {})
+        + category_errors(df, allowed_values or {})
+    )
 
     if errors:
         raise ValueError("Data validation failed: " + "; ".join(errors))

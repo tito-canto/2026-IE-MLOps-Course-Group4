@@ -6,7 +6,9 @@ import statsmodels.api as sm
 from sklearn.linear_model import LinearRegression
 
 from src.config import load_config
-from src.evaluate import DEFAULT_METRICS, check_quality_gate, evaluate, metrics_from_config, predict, scores
+from src.evaluate import (
+    DEFAULT_METRICS, check_quality_gate, enforce_quality_gate, evaluate, metrics_from_config, predict, scores,
+)
 from src.clean_data import DEFAULT_CONFIG_PATH
 
 
@@ -185,3 +187,14 @@ def test_quality_gate_rejects_bad_config(gate, message):
 def test_project_config_gate_matches_scored_metrics():
     cfg = load_config(DEFAULT_CONFIG_PATH)
     assert cfg["quality_gate"]["metric"] in metrics_from_config(cfg)
+
+
+def test_enforce_quality_gate_returns_summary_when_passed():
+    cfg = {"quality_gate": {"metric": "mae", "threshold": 100}}
+    assert enforce_quality_gate({"mae": 90.0}, cfg) == "mae=90.0000 (required <= 100.0000)"
+
+
+def test_enforce_quality_gate_raises_when_failed():
+    cfg = {"quality_gate": {"metric": "r2", "threshold": 0.8}}
+    with pytest.raises(ValueError, match=r"Quality gate failed: r2=0\.5000 \(required >= 0\.8000\)"):
+        enforce_quality_gate({"r2": 0.5}, cfg)

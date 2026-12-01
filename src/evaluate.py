@@ -176,6 +176,29 @@ def check_quality_gate(
             "direction": direction, "passed": bool(passed)}
 
 
+def enforce_quality_gate(metrics: Mapping[str, float], cfg: Mapping[str, Any]) -> str:
+    """Apply the quality gate and stop the run if the model does not pass.
+
+    Args:
+        metrics: Scores returned by :func:`scores`, e.g. ``{"mae": 4035.4}``.
+        cfg: Loaded configuration containing a ``quality_gate`` section.
+
+    Returns:
+        A one-line summary of the passed gate, e.g.
+        ``"mae=2000.0000 (required <= 2181.2000)"``, for logging.
+
+    Raises:
+        ValueError: If the gate is misconfigured (see :func:`check_quality_gate`)
+            or the model fails it; the message starts with ``Quality gate failed``.
+    """
+    gate = check_quality_gate(metrics, cfg)
+    symbol = "<=" if gate["direction"] == "lower" else ">="
+    summary = f"{gate['metric']}={gate['value']:.4f} (required {symbol} {gate['threshold']:.4f})"
+    if not gate["passed"]:
+        raise ValueError(f"Quality gate failed: {summary}; the model is not good enough to use")
+    return summary
+
+
 def prediction_report(
     frame: pd.DataFrame, predicted: Sequence[float], target: str = "charges"
 ) -> pd.DataFrame:

@@ -3,7 +3,7 @@ import logging
 
 import pytest
 
-from src.config import load_config, require_settings, setup_logging
+from src.config import DEFAULT_CONFIG_PATH, load_config, require_settings, setup_logging
 
 
 @pytest.fixture
@@ -96,3 +96,11 @@ def test_require_settings_lists_every_missing_or_null_setting():
     cfg = {"paths": {"model": None}, "data": "not a section"}
     with pytest.raises(ValueError, match=r"\['paths.model', 'data.target', 'variables.seed'\]"):
         require_settings(cfg, ["paths.model", "data.target", "variables.seed"])
+
+
+def test_project_config_logs_to_an_ignored_file_at_a_valid_level():
+    """config.yaml sets a standard level and a log file inside the git-ignored logs/ folder."""
+    settings = load_config(DEFAULT_CONFIG_PATH)["logging"]
+    assert isinstance(logging.getLevelName(settings["level"]), int)
+    assert settings["log_file"].startswith("logs/")
+    assert "logs/**" in (DEFAULT_CONFIG_PATH.parent / ".gitignore").read_text(encoding="utf-8")

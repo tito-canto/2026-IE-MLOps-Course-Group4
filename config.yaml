@@ -59,3 +59,7 @@ evaluation:
 quality_gate:
   metric: "mae"
   threshold: 2181.2
+# Pipeline logging: messages at `level` and above go to the console and to `log_file`.
+logging:
+  level: "INFO"
+  log_file: "logs/pipeline.log"

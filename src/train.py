@@ -317,6 +317,41 @@ def train_model(
     )
 
 
+def model_bundle(
+    result: TrainingResult,
+    target: str,
+    numeric: Sequence[str],
+    categorical: Sequence[str],
+) -> dict[str, Any]:
+    """Package the final model and its fitted preprocessing as one bundle, in memory.
+
+    This is exactly what :func:`save_model` writes, so the pipeline can score
+    the reserved sample with :func:`src.infer.infer` and apply the quality gate
+    *before* anything is saved. Training rows are stripped from the model copy
+    to keep personal data out of the bundle.
+
+    Args:
+        result: Output of :func:`train_model`.
+        target: Target column name, stored in the bundle.
+        numeric: Numeric predictor columns.
+        categorical: Categorical predictor columns.
+
+    Returns:
+        ``{"model", "predictors", "categorical", "feature_columns", "target",
+        "preprocessor"}``, the format :func:`src.infer.infer` expects.
+    """
+    model = copy.deepcopy(result.final_model)
+    model.remove_data()  # Keep the training rows out of the bundle.
+    return {
+        "model": model,
+        "predictors": list(numeric) + list(categorical),
+        "categorical": list(categorical),
+        "feature_columns": result.feature_columns,
+        "target": target,
+        "preprocessor": result.final_preprocessor,
+    }
+
+
 def save_model(
     result: TrainingResult,
     model_path: Path,
@@ -324,11 +359,10 @@ def save_model(
     numeric: Sequence[str],
     categorical: Sequence[str],
 ) -> None:
-    """Save the final model and its preprocessing as one bundle, then verify it.
+    """Save the bundle from :func:`model_bundle` to disk, then verify it.
 
-    Training rows are stripped from the saved model to keep personal data out
-    of the file. The saved bundle is reloaded and must reproduce the in-memory
-    predictions on the reserved sample.
+    Call it only after the quality gate has passed. The saved bundle is
+    reloaded and must reproduce the in-memory predictions on the reserved sample.
 
     Args:
         result: Output of :func:`train_model`.
@@ -344,22 +378,8 @@ def save_model(
         ValueError: If the saved bundle does not reproduce the fitted model.
         OSError: If the file cannot be written.
     """
-    predictors = list(numeric) + list(categorical)
-    saved_model = copy.deepcopy(result.final_model)
-    saved_model.remove_data()  # Keep the training rows out of the saved file.
-
     model_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(
-        {
-            "model": saved_model,
-            "predictors": predictors,
-            "categorical": list(categorical),
-            "feature_columns": result.feature_columns,
-            "target": target,
-            "preprocessor": result.final_preprocessor,
-        },
-        model_path,
-    )
+    joblib.dump(model_bundle(result, target, numeric, categorical), model_path)
 
     reserved = result.splits.reserved
     loaded = joblib.load(model_path)

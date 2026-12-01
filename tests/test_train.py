@@ -14,6 +14,7 @@ from src.train import (
     fit_model,
     fit_linear,
     main,
+    model_bundle,
     objective_mismatch,
     predict_linear,
     run,
@@ -294,6 +295,19 @@ def test_saved_model_does_not_contain_training_rows(tmp_path):
     bundle = joblib.load(tmp_path / "models" / "model.joblib")
     assert bundle["model"].model.exog is None
     assert bundle["model"].model.endog is None
+
+
+def test_model_bundle_predicts_like_the_saved_file_without_touching_disk(tmp_path):
+    """The in-memory bundle the gate is scored on is the one save_model writes."""
+    result = run_train(make_clean())
+    bundle = model_bundle(result, TARGET, NUMERIC, CATEGORICAL)
+    assert list(bundle) == ["model", "predictors", "categorical", "feature_columns", "target", "preprocessor"]
+    assert bundle["model"].model.exog is None
+    assert list(tmp_path.iterdir()) == []
+    model_path = tmp_path / "model.joblib"
+    save_model(result, model_path, TARGET, NUMERIC, CATEGORICAL)
+    reserved = result.splits.reserved
+    pdt.assert_frame_equal(infer(bundle, reserved), infer(joblib.load(model_path), reserved))
 
 
 def test_save_model_raises_when_the_saved_file_does_not_reproduce_the_model(tmp_path, monkeypatch):

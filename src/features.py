@@ -47,7 +47,7 @@ def select_feature_columns(
     """Freeze the model's feature columns using the training split only.
 
     The alphabetically first dummy of each categorical becomes the reference
-    level and is dropped, which avoids perfect collinearity with the OLS
+    level and is dropped, which avoids perfect collinearity with the model's
     intercept. Choosing it on training rows keeps test data out of the design.
 
     Args:

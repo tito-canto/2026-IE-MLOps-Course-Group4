@@ -15,7 +15,7 @@ Tests     tests/test_evaluate.py (stage 2)
 
 Extracted from notebooks/Insurance_Single_OLS_Adapted.ipynb (sections 6, 8 and 9):
 - scores(): R2, MAE and RMSE of actual vs predicted charges
-- predict(): one call for statsmodels OLS results (via train.predict_ols) and scikit-learn models
+- predict(): one call for statsmodels linear models (via train.predict_linear) and scikit-learn models
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.features import transform_saved_features
 from src.load_data import load_data
-from src.train import predict_ols
+from src.train import predict_linear
 from src.utils import load_model, run_command, write_csv
 
 logger = logging.getLogger(__name__)
@@ -71,13 +71,13 @@ PREDICTIONS_REPORT_FILE = "evaluation_predictions.csv"
 
 
 def predict(model: Any, X: pd.DataFrame) -> np.ndarray:
-    """Predict with any fitted model, adding the intercept for statsmodels OLS.
+    """Predict with any fitted model, adding the intercept for statsmodels linear models.
 
-    Lets evaluation score both the notebook's OLS results and ordinary
+    Lets evaluation score both the pipeline's statsmodels results and ordinary
     scikit-learn pipelines through one call.
 
     Args:
-        model: A statsmodels OLS result or any object with ``predict(X)``.
+        model: A statsmodels linear model result or any object with ``predict(X)``.
         X: Features in the layout the model was fitted on.
 
     Returns:
@@ -87,7 +87,7 @@ def predict(model: Any, X: pd.DataFrame) -> np.ndarray:
         ValueError: If ``X`` does not match the fitted design.
     """
     if isinstance(model, RegressionResultsWrapper):
-        return predict_ols(model, X)
+        return predict_linear(model, X)
     return np.asarray(model.predict(X), dtype=float)
 
 
@@ -138,7 +138,7 @@ def evaluate(
     Never pass training rows: scores on training data hide overfitting.
 
     Args:
-        model: A statsmodels OLS result or any object with ``predict(X)``.
+        model: A statsmodels linear model result or any object with ``predict(X)``.
         X_eval: Held-out features in the layout the model was fitted on.
         y_eval: Actual target values for ``X_eval``.
         metrics: Metric names from ``METRICS``.

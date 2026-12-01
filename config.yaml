@@ -48,6 +48,15 @@ variables:
 split:
   reserved_size: 0.10
   test_size: 0.25
+# The sales team's current method (src/baseline.py): estimate a customer as the mean charges of
+# past customers with the same smoker status, age band and BMI band. Band edges are ascending and
+# closed on the left: age [30, 40, 50] gives under 30, 30-39, 40-49, 50+; bmi uses the WHO bands.
+# Scored on the reserved sample every run; the quality gate threshold is 0.90 x its MAE.
+baseline:
+  group_by: ["smoker"]
+  bands:
+    age: [30, 40, 50]
+    bmi: [18.5, 25, 30]
 evaluation:
   # underestimation_rate is the business KPI: share of customers whose actual charges exceed the estimate.
   metrics: ["r2", "mae", "rmse", "underestimation_rate"]

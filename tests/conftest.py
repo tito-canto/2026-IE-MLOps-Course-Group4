@@ -139,6 +139,7 @@ def project(tmp_path: Path, messy_raw_frame: pd.DataFrame, schema: dict,
         "validation": {"expected_rows": expected_clean_rows},
         "variables": {"seed": SEED},
         "split": {"reserved_size": 0.10, "test_size": 0.25},
+        "baseline": {"group_by": ["smoker"], "bands": {"age": [30, 40, 50], "bmi": [18.5, 25, 30]}},
         "evaluation": {"metrics": ["mae"]},
         "quality_gate": {"metric": "mae", "threshold": 1e9},
     }

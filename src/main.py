@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 from typing import Sequence
 
+from src.baseline import BASELINE_SETTINGS, compare_to_baseline
 from src.clean_data import clean_data
 from src.config import COLUMN_SETTINGS, DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
 from src.evaluate import enforce_quality_gate, metrics_from_config, scores
@@ -21,6 +22,9 @@ logger = logging.getLogger(__name__)
 def run(config_path: Path, root: Path = PROJECT_ROOT, raw_path: Path | None = None) -> dict[str, float]:
     """Train on development data, score the reserved sample and apply the quality gate.
 
+    The similar-customers baseline is scored on the same reserved rows and
+    logged next to the model, so every run shows whether the model beats it.
+
     Args:
         config_path: YAML settings file (paths, data, evaluation, quality_gate).
         root: Directory that relative configured paths resolve against.
@@ -34,7 +38,7 @@ def run(config_path: Path, root: Path = PROJECT_ROOT, raw_path: Path | None = No
             invalid, the gate is misconfigured, or the model fails the quality gate.
     """
     cfg = load_config(config_path)
-    require_settings(cfg, [*COLUMN_SETTINGS, 'data.required_columns', *SPLIT_SETTINGS,
+    require_settings(cfg, [*COLUMN_SETTINGS, 'data.required_columns', *SPLIT_SETTINGS, *BASELINE_SETTINGS,
                            'paths.processed_data', 'paths.model', 'paths.predictions',
                            *([] if raw_path is not None else ['paths.raw_data'])])
     paths, data = cfg['paths'], cfg['data']
@@ -57,6 +61,8 @@ def run(config_path: Path, root: Path = PROJECT_ROOT, raw_path: Path | None = No
     metrics = scores(reserved[data['target']], predictions['prediction'], metrics_from_config(cfg))
     write_csv(predictions, output_path)
     logger.info('Reserved-sample metrics: %s', metrics)
+    baseline = compare_to_baseline(result.splits.development, reserved, cfg)['similar_customers']
+    logger.info('Similar-customers baseline on the same rows: %s', baseline)
     logger.info('Quality gate passed: %s', enforce_quality_gate(metrics, cfg))
     return metrics
 

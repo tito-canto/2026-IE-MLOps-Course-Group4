@@ -28,6 +28,7 @@ def _write_pipeline_inputs(tmp_path: Path, threshold: float) -> Path:
                     'numeric': ['age', 'bmi', 'children'], 'categorical': ['sex', 'smoker', 'region']},
            'validation': {'expected_rows': rows}, 'variables': {'seed': 47},
            'split': {'reserved_size': 0.10, 'test_size': 0.25},
+           'baseline': {'group_by': ['smoker'], 'bands': {'age': [30, 40, 50], 'bmi': [18.5, 25, 30]}},
            'evaluation': {'metrics': ['mae']},
            'quality_gate': {'metric': 'mae', 'threshold': threshold}}
     config = tmp_path / 'config.yaml'
@@ -41,6 +42,7 @@ def test_main_runs_pipeline(tmp_path: Path, caplog):
     with caplog.at_level('INFO'):
         main(['--root', str(tmp_path), '--config', str(config)])
     assert 'Quality gate passed' in caplog.text
+    assert 'Similar-customers baseline on the same rows' in caplog.text
     assert (tmp_path / 'out/model.joblib').is_file()
     assert len(pd.read_csv(tmp_path / 'out/clean.csv')) == 80
     assert len(pd.read_csv(tmp_path / 'out/predictions.csv')) == 8

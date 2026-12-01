@@ -12,7 +12,7 @@ from src.evaluate import enforce_quality_gate, metrics_from_config, scores
 from src.infer import infer
 from src.load_data import audit_data, load_data
 from src.train import save_model, train_model
-from src.utils import check_output_paths, load_model, predictions_path, write_csv
+from src.utils import check_output_paths, exit_on_error, load_model, predictions_path, write_csv
 from src.validate import validate_data, validation_rules
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -82,12 +82,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--data', type=Path, help='Override the configured raw CSV path')
     args = parser.parse_args(argv)
-    try:
+
+    def pipeline() -> dict[str, float]:
+        """Configure logging from the config, then run every stage.
+
+        Returns:
+            Reserved-sample metrics from :func:`run`.
+        """
         setup_logging(load_config(args.config), args.root)
-        run(args.config, args.root, args.data)
-    except (OSError, ValueError, KeyError) as exc:
-        logger.error('Pipeline stopped: %s', exc)
-        raise SystemExit(1) from exc
+        return run(args.config, args.root, args.data)
+
+    exit_on_error(pipeline, logger)
 
 
 if __name__ == '__main__':

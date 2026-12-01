@@ -218,3 +218,13 @@ def test_run_checks_configured_required_columns(tmp_path):
     config_path.write_text(yaml.safe_dump(cfg))
     with pytest.raises(ValueError, match="policy_id"):
         run(config_path, root=tmp_path)
+
+
+def test_main_cli_exits_cleanly_when_the_raw_file_is_missing(tmp_path, caplog):
+    """A missing raw file ends with exit code 1 and a clear message, not a traceback."""
+    config_path = write_project(tmp_path, make_raw())
+    (tmp_path / "data" / "raw" / "insurance.csv").unlink()
+    with pytest.raises(SystemExit) as exc:
+        main(["--config", str(config_path), "--root", str(tmp_path)])
+    assert exc.value.code == 1
+    assert "Raw data file not found" in caplog.text

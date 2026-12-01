@@ -21,10 +21,12 @@ Tests     tests/test_load_data.py (stage 2)
 import argparse
 import logging
 from pathlib import Path
+from typing import Sequence
 
 import pandas as pd
 
 from src.config import load_config, require_settings
+from src.utils import exit_on_error
 
 logger = logging.getLogger(__name__)
 
@@ -91,32 +93,50 @@ def audit_data(df: pd.DataFrame) -> None:
     logger.info("Head:\n%s", df.head().to_string())
 
 
-def main() -> pd.DataFrame:
-    """Load and audit the raw CSV named in the config from the command line.
+def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = PROJECT_ROOT) -> pd.DataFrame:
+    """Load and audit the raw CSV named in the config.
 
-    Run: ``python -m src.load_data [--config config.yaml]``.
+    Args:
+        config_path: YAML settings file with ``paths.raw_data`` (and optionally
+            ``data.required_columns``).
+        root: Folder that the relative paths in the config resolve against.
 
     Returns:
         The raw data read from ``paths.raw_data``.
 
     Raises:
         FileNotFoundError: If the config or the raw CSV does not exist.
-        ValueError: If the raw CSV is empty or lacks a required column.
+        ValueError: If a required setting is missing, or the raw CSV is empty
+            or lacks a required column.
+    """
+    cfg = load_config(Path(config_path))
+    require_settings(cfg, ["paths.raw_data"])
+    required = (cfg.get("data") or {}).get("required_columns")
+    df = load_data(Path(root) / cfg["paths"]["raw_data"], required_columns=required)
+    audit_data(df)
+    return df
+
+
+def main(argv: Sequence[str] | None = None) -> pd.DataFrame:
+    """Load and audit the raw CSV named in the config from the command line.
+
+    Run: ``python -m src.load_data [--config config.yaml] [--root .]``.
+
+    Args:
+        argv: Command line arguments; ``None`` reads them from ``sys.argv``.
+
+    Returns:
+        The raw data read from ``paths.raw_data``.
+
+    Raises:
+        SystemExit: With code 1 if the config or raw CSV is missing or unusable.
     """
     parser = argparse.ArgumentParser(description="Load and audit the raw dataset.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="Path to config.yaml")
-    args = parser.parse_args()
-
+    parser.add_argument("--root", type=Path, default=PROJECT_ROOT, help="Base folder for config paths")
+    args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-
-    cfg = load_config(args.config)
-    require_settings(cfg, ["paths.raw_data"])
-    raw_path = PROJECT_ROOT / cfg["paths"]["raw_data"]
-    required = cfg.get("data", {}).get("required_columns")
-
-    df = load_data(raw_path, required_columns=required)
-    audit_data(df)
-    return df
+    return exit_on_error(lambda: run(args.config, args.root), logger)
 
 
 if __name__ == "__main__":

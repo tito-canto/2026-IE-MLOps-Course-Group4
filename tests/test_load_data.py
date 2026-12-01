@@ -129,14 +129,16 @@ def test_main_reads_path_from_config(tmp_path, raw_csv, monkeypatch):
     assert df.shape == (2, 7)
 
 
-def test_main_fails_when_config_points_to_missing_file(tmp_path, monkeypatch):
+def test_main_fails_when_config_points_to_missing_file(tmp_path, monkeypatch, caplog):
     """The CLI fails with FileNotFoundError when the configured file is missing."""
     cfg_path = tmp_path / "config.yaml"
     cfg_path.write_text(yaml.safe_dump({"paths": {"raw_data": str(tmp_path / "missing.csv")}}))
     monkeypatch.setattr(sys, "argv", ["load_data", "--config", str(cfg_path)])
 
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(SystemExit) as exc:
         ld.main()
+    assert exc.value.code == 1
+    assert "Raw data file not found" in caplog.text
 
 
 # ---------- integration: load_data -> clean_data ----------

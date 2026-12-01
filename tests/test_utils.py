@@ -1,4 +1,6 @@
 """Tests for src/utils.py."""
+import logging
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -9,7 +11,7 @@ from src.infer import infer
 from src.load_data import load_data
 from src.train import save_model, train_model
 from src.utils import (
-    PREDICTIONS_FILE, check_output_paths, load_model, predictions_path, write_csv,
+    PREDICTIONS_FILE, check_output_paths, exit_on_error, load_model, predictions_path, write_csv,
 )
 
 
@@ -133,3 +135,34 @@ def test_check_output_paths_rejects_overwriting_an_input(tmp_path):
     raw = tmp_path / "raw.csv"
     with pytest.raises(ValueError, match=r"outputs that are inputs: \['.*raw\.csv'\]"):
         check_output_paths([raw], [raw, tmp_path / "config.yaml"])
+
+
+# ---------- exit_on_error ----------
+
+def test_exit_on_error_returns_the_action_result():
+    """A successful action's return value is passed through."""
+    assert exit_on_error(lambda: 42, logging.getLogger("test")) == 42
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError("no file"), ValueError("bad data"), KeyError("col")])
+def test_exit_on_error_turns_pipeline_errors_into_exit_code_1(error, caplog):
+    """File, data and config errors are logged and end with exit code 1, chaining the cause."""
+    def fail():
+        """Raise the parametrised pipeline error."""
+        raise error
+
+    with pytest.raises(SystemExit) as exc:
+        exit_on_error(fail, logging.getLogger("test"))
+    assert exc.value.code == 1
+    assert exc.value.__cause__ is error
+    assert "Stopped:" in caplog.text
+
+
+def test_exit_on_error_lets_programming_errors_keep_their_traceback():
+    """A bug such as a TypeError is not hidden behind a clean exit."""
+    def broken():
+        """Raise an error that signals a bug, not bad input."""
+        raise TypeError("bug")
+
+    with pytest.raises(TypeError, match="bug"):
+        exit_on_error(broken, logging.getLogger("test"))

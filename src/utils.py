@@ -1,11 +1,40 @@
-"""Shared file helpers for pipeline outputs."""
+"""Shared helpers: pipeline output files and command line error handling."""
+import logging
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping, TypeVar
 
 import joblib
 import pandas as pd
 
 PREDICTIONS_FILE = "predictions.csv"
+# Errors a user can fix (bad file, bad data, bad config); anything else is a bug and keeps its traceback.
+PIPELINE_ERRORS = (OSError, ValueError, KeyError)
+T = TypeVar("T")
+
+
+def exit_on_error(action: Callable[[], T], logger: logging.Logger) -> T:
+    """Run a command line action, turning expected pipeline errors into a clean exit.
+
+    Every ``python -m src.<module>`` entry point uses this, so a missing file,
+    invalid data or bad config always ends the same way: one logged message
+    and exit code 1, never a raw traceback.
+
+    Args:
+        action: Zero-argument callable doing the work, e.g. ``lambda: run(path)``.
+        logger: Logger of the calling module, so the message names the stage.
+
+    Returns:
+        Whatever ``action`` returns.
+
+    Raises:
+        SystemExit: With code 1 if ``action`` raises one of ``PIPELINE_ERRORS``;
+            the original error is chained as the cause.
+    """
+    try:
+        return action()
+    except PIPELINE_ERRORS as exc:
+        logger.error("Stopped: %s", exc)
+        raise SystemExit(1) from exc
 
 
 def predictions_path(root: Path, paths: Mapping[str, Any]) -> Path:

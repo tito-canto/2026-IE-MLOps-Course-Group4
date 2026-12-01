@@ -36,7 +36,7 @@ import pandas as pd
 
 from src.config import COLUMN_SETTINGS, load_config, require_settings
 from src.load_data import load_data
-from src.utils import write_csv
+from src.utils import exit_on_error, write_csv
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +159,10 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     Returns:
         None. The processed CSV is written to the configured path.
+
+    Raises:
+        SystemExit: With code 1 if a file, column or setting is missing or the
+            raw data is unusable.
     """
     parser = argparse.ArgumentParser(description="Clean the raw insurance dataset.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
@@ -167,7 +171,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    run(args.config, root=args.root)
+    exit_on_error(lambda: run(args.config, root=args.root), logger)
 
 
 if __name__ == "__main__":

@@ -46,6 +46,7 @@ from sklearn.compose import ColumnTransformer
 
 from src.config import COLUMN_SETTINGS, load_config, require_settings
 from src.features import build_feature_recipe, prepare_features, select_feature_columns
+from src.utils import exit_on_error
 
 logger = logging.getLogger(__name__)
 
@@ -392,11 +393,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    try:
-        run(args.config, root=args.root)
-    except (FileNotFoundError, ValueError) as exc:
-        logger.error("%s", exc)
-        raise SystemExit(1) from exc
+    exit_on_error(lambda: run(args.config, root=args.root), logger)
 
 
 if __name__ == "__main__":

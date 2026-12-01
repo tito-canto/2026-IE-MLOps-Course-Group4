@@ -11,6 +11,7 @@ from src.infer import infer
 from src.train import (
     DEFAULT_CONFIG_PATH,
     fit_model,
+    fit_ols,
     main,
     predict_ols,
     prepare_features,
@@ -111,6 +112,26 @@ def test_prepare_features_ignores_unseen_levels_and_fills_absent_ones():
     assert X["region_southwest"].tolist() == [0.0, 0.0, 0.0]
     assert X["smoker_yes"].tolist() == [0.0, 0.0, 0.0]
     assert (X.dtypes == float).all()
+
+
+def test_fit_ols_rejects_a_rank_deficient_design():
+    """Two columns that always move together stop training with a clear error."""
+    X = pd.DataFrame({"age": [20.0, 30.0, 40.0, 50.0], "age_copy": [40.0, 60.0, 80.0, 100.0]})
+    with pytest.raises(ValueError, match=r"rank-deficient \(rank 2 of 3 columns\)"):
+        fit_ols(X, pd.Series([1.0, 2.0, 3.0, 5.0]))
+
+
+def test_fit_ols_rejects_a_constant_feature():
+    """A feature that never varies duplicates the intercept and is rejected."""
+    X = pd.DataFrame({"age": [20.0, 30.0, 40.0], "smoker_yes": [0.0, 0.0, 0.0]})
+    with pytest.raises(ValueError, match="rank-deficient"):
+        fit_ols(X, pd.Series([1.0, 2.0, 4.0]))
+
+
+def test_fit_ols_rejects_mismatched_lengths():
+    """Features and target of different lengths are named in the error."""
+    with pytest.raises(ValueError, match="3 rows but the target has 2"):
+        fit_ols(pd.DataFrame({"age": [1.0, 2.0, 3.0]}), pd.Series([1.0, 2.0]))
 
 
 def test_fit_recovers_known_coefficients():

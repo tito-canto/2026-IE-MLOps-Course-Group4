@@ -131,9 +131,21 @@ def fit_ols(X: pd.DataFrame, y: pd.Series):
         The fitted statsmodels ``RegressionResultsWrapper``.
 
     Raises:
-        ValueError: If ``X`` and ``y`` have different lengths.
+        ValueError: If ``X`` and ``y`` have different lengths, or the design is
+            rank-deficient (a feature is an exact linear combination of others,
+            so the coefficients would not be unique).
     """
-    return sm.OLS(y, sm.add_constant(X, has_constant="add")).fit()
+    if len(X) != len(y):
+        raise ValueError(f"Features have {len(X)} rows but the target has {len(y)}")
+    design = sm.add_constant(X, has_constant="add")
+    rank = int(np.linalg.matrix_rank(design.to_numpy(dtype=float)))
+    if rank < design.shape[1]:
+        raise ValueError(
+            f"Feature design is rank-deficient (rank {rank} of {design.shape[1]} columns): some "
+            "features are exact linear combinations of others, for example a constant column or "
+            "two columns that always move together, so the OLS coefficients would not be unique"
+        )
+    return sm.OLS(y, design).fit()
 
 
 def predict_ols(model, X: pd.DataFrame) -> np.ndarray:

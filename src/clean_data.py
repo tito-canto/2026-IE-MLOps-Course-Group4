@@ -4,16 +4,16 @@ clean_data.py  [Step 2: CLEAN]
 Purpose   Make raw data consistent so every later step behaves predictably
 Input     Raw DataFrame + target column name
 Output    Clean DataFrame, guaranteed to contain the target
-Called by main.py (training) and api.py (stage 3, same cleaning for live requests)
+Called by main.py (training); infer.py reuses coerce_types() so new records get the same rules
 Next      validate.py
 
 Why it matters
-- Stateless fixes only: column names, duplicates, rows without a target, index reset
+- Stateless fixes only: types, category text, rows without a target, index reset
 - Nothing that LEARNS from data (means, bins, scaling): that belongs in features.py, after the split
 - Same input always gives the same output, so it is safe to rerun
 - Report how many rows were dropped: a sudden jump signals an upstream problem
 
-Tests     tests/test_data_clean.py (stage 2)
+Tests     tests/test_clean_data.py (stage 2)
 
 Extracted from notebooks/Insurance_Single_OLS_Adapted.ipynb, section 3 "Conservative cleaning":
 - numeric columns (and the target) are coerced to numbers; unparseable values become NaN
@@ -34,12 +34,44 @@ from typing import Sequence
 
 import pandas as pd
 
-from src.config import load_config
+from src.config import COLUMN_SETTINGS, DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
+from src.load_data import load_data
+from src.utils import run_command, write_csv
 
 logger = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CONFIG_PATH = ROOT / "config.yaml"
+
+def coerce_types(
+    df: pd.DataFrame, numeric: Sequence[str], categorical: Sequence[str]
+) -> pd.DataFrame:
+    """Coerce numeric columns to numbers and normalise categorical text.
+
+    These are the stateless rules shared by training (:func:`clean_data`) and
+    inference (:func:`src.infer.infer`), so both see identically formatted
+    inputs. Unparseable numbers become NaN; categorical text is stripped and
+    lower-cased.
+
+    Args:
+        df: Data containing every numeric and categorical column; never modified.
+        numeric: Columns to coerce with :func:`pandas.to_numeric`.
+        categorical: Columns to strip and lower-case.
+
+    Returns:
+        A copy of ``df`` with the coerced columns; other columns are unchanged.
+
+    Raises:
+        KeyError: If any numeric or categorical column is missing, listing them all.
+    """
+    missing = [col for col in list(numeric) + list(categorical) if col not in df.columns]
+    if missing:
+        raise KeyError(f"Missing required columns: {missing}")
+
+    coerced = df.copy()
+    for col in numeric:
+        coerced[col] = pd.to_numeric(coerced[col], errors="coerce")
+    for col in categorical:
+        coerced[col] = coerced[col].astype("string").str.strip().str.lower()
+    return coerced
 
 
 def clean_data(
@@ -51,9 +83,10 @@ def clean_data(
     """Apply the notebook's stateless cleaning and return a new DataFrame.
 
     Numeric columns and the target are coerced to numbers (unparseable values
-    become NaN), categorical text is stripped and lower-cased, and rows without
-    a target are dropped. Nothing is learned from the data, so the same rules
-    are safe for training and for live requests.
+    become NaN), categorical text is stripped and lower-cased (see
+    :func:`coerce_types`), and rows without a target are dropped. Nothing is
+    learned from the data, so the same rules are safe for training and for
+    live requests.
 
     Args:
         df: Raw data; it is never modified.
@@ -67,16 +100,7 @@ def clean_data(
     Raises:
         KeyError: If any target, numeric or categorical column is missing.
     """
-    required = list(numeric) + list(categorical) + [target]
-    missing = [col for col in required if col not in df.columns]
-    if missing:
-        raise KeyError(f"Missing required columns: {missing}")
-
-    clean = df.copy()
-    for col in list(numeric) + [target]:
-        clean[col] = pd.to_numeric(clean[col], errors="coerce")
-    for col in categorical:
-        clean[col] = clean[col].astype("string").str.strip().str.lower()
+    clean = coerce_types(df, list(numeric) + [target], categorical)
 
     rows_before = len(clean)
     clean = clean.dropna(subset=[target]).reset_index(drop=True)
@@ -86,7 +110,7 @@ def clean_data(
     return clean
 
 
-def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = ROOT) -> pd.DataFrame:
+def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = PROJECT_ROOT) -> pd.DataFrame:
     """Clean the configured raw CSV and write the processed CSV.
 
     Args:
@@ -98,14 +122,18 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = ROOT) -> pd.DataFr
 
     Raises:
         FileNotFoundError: If the config or raw CSV does not exist.
-        KeyError: If the config or the raw data lacks a required key or column.
+        IsADirectoryError: If the raw data path is a folder.
+        ValueError: If a required setting is missing, or the raw CSV is empty or
+            lacks a ``data.required_columns`` column.
+        KeyError: If the config lacks a required key or the data a cleaning column.
     """
     cfg = load_config(Path(config_path))
+    require_settings(cfg, [*COLUMN_SETTINGS, "paths.raw_data", "paths.processed_data"])
     raw_path = root / cfg["paths"]["raw_data"]
     processed_path = root / cfg["paths"]["processed_data"]
     data_cfg = cfg["data"]
 
-    df = pd.read_csv(raw_path)
+    df = load_data(raw_path, required_columns=data_cfg.get("required_columns"))
     clean = clean_data(
         df,
         target=data_cfg["target"],
@@ -113,8 +141,7 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = ROOT) -> pd.DataFr
         categorical=data_cfg["categorical"],
     )
 
-    processed_path.parent.mkdir(parents=True, exist_ok=True)
-    clean.to_csv(processed_path, index=False)
+    write_csv(clean, processed_path)
     logger.info("Wrote %d clean rows to %s", len(clean), processed_path)
     return clean
 
@@ -129,15 +156,18 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     Returns:
         None. The processed CSV is written to the configured path.
+
+    Raises:
+        SystemExit: With code 1 if a file, column or setting is missing or the
+            raw data is unusable.
     """
     parser = argparse.ArgumentParser(description="Clean the raw insurance dataset.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument(
-        "--root", type=Path, default=ROOT, help="Base folder for the paths in the config"
+        "--root", type=Path, default=PROJECT_ROOT, help="Base folder for the paths in the config"
     )
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    run(args.config, root=args.root)
+    run_command(lambda: run(args.config, root=args.root), args.config, args.root, logger)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@
 paths:
   raw_data: "data/raw/insurance.csv"
   processed_data: "data/processed/processed.csv"
-  predictions: "data/inference"
+  predictions: "data/inference/predictions.csv"
   model: "models/model.joblib"
 data:
   required_columns: ["age", "sex", "bmi", "children", "smoker", "region", "charges"]
@@ -27,10 +27,39 @@ data:
   categorical: ["sex", "smoker", "region"]
 validation:
   expected_rows: 1338
+  # Business rules, checked by src/validate.py before training. Bounds are inclusive
+  # [min, max]; null leaves that side open. The Kaggle data spans age 18-64, bmi 15.96-53.13,
+  # children 0-5 and charges 1,121.87-63,770.43; the bounds below reject impossible values
+  # (typos, unit errors), not unusual but real customers.
+  ranges:
+    age: [18, 100]      # adults only: policies are sold to adults
+    bmi: [10, 70]       # outside this range is physiologically implausible
+    children: [0, 10]
+    charges: [0, null]  # a billed cost cannot be negative
+  # Quoted on purpose: YAML reads bare yes / no as true / false.
+  allowed_values:
+    sex: ["female", "male"]
+    smoker: ["yes", "no"]
+    region: ["northeast", "northwest", "southeast", "southwest"]
 variables:
   seed: 47
+# Data splits (src/train.py): first set aside `reserved_size` of all rows for the quality gate,
+# then split the rest into train and test, with `test_size` of it for testing.
+split:
+  reserved_size: 0.10
+  test_size: 0.25
+# The sales team's current method (src/baseline.py): estimate a customer as the mean charges of
+# past customers with the same smoker status, age band and BMI band. Band edges are ascending and
+# closed on the left: age [30, 40, 50] gives under 30, 30-39, 40-49, 50+; bmi uses the WHO bands.
+# Scored on the reserved sample every run; the quality gate threshold is 0.90 x its MAE.
+baseline:
+  group_by: ["smoker"]
+  bands:
+    age: [30, 40, 50]
+    bmi: [18.5, 25, 30]
 evaluation:
-  metrics: ["r2", "mae", "rmse"]
+  # underestimation_rate is the business KPI: share of customers whose actual charges exceed the estimate.
+  metrics: ["r2", "mae", "rmse", "underestimation_rate"]
 # Go/no-go decision on the reserved sample. mae/rmse pass when value <= threshold,
 # r2 passes when value >= threshold.
 # The model is trained with squared error (OLS) but the business case promises an MAE
@@ -40,3 +69,7 @@ evaluation:
 quality_gate:
   metric: "mae"
   threshold: 2181.2
+# Pipeline logging: messages at `level` and above go to the console and to `log_file`.
+logging:
+  level: "INFO"
+  log_file: "logs/pipeline.log"

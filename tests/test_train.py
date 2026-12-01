@@ -6,15 +6,19 @@ import pandas.testing as pdt
 import pytest
 import yaml
 
+from src.config import DEFAULT_CONFIG_PATH
+from src.evaluate import evaluate, scores
+from src.features import prepare_features, select_feature_columns, transform_features
+from src.infer import infer
 from src.train import (
-    DEFAULT_CONFIG_PATH,
     fit_model,
+    fit_ols,
     main,
     predict_ols,
-    prepare_features,
     run,
-    select_feature_columns,
+    save_model,
     split_data,
+    split_settings,
     train_model,
 )
 
@@ -23,6 +27,7 @@ NUMERIC = ["age", "bmi", "children"]
 CATEGORICAL = ["sex", "smoker", "region"]
 PREDICTORS = NUMERIC + CATEGORICAL
 SEED = 47
+SIZES = {"reserved_size": 0.10, "test_size": 0.25}
 EXPECTED_COLUMNS = [
     "age",
     "bmi",
@@ -58,13 +63,20 @@ def make_clean(rows: int = 200, seed: int = 0) -> pd.DataFrame:
     return df
 
 
+def fitted_medians(recipe):
+    """Return the medians a fitted recipe's imputer learned, in feature-column order."""
+    return recipe.named_transformers_["features"].named_steps["impute"].statistics_
+
+
 def run_train(df: pd.DataFrame):
-    return train_model(df, TARGET, NUMERIC, CATEGORICAL, SEED)
+    """Train on ``df`` with this module's column roles and seed."""
+    return train_model(df, TARGET, NUMERIC, CATEGORICAL, SEED, **SIZES)
 
 
 def test_split_sizes_and_rows_do_not_overlap():
+    """Splits are 10% reserved, then 75/25 train/test, with no row in two splits."""
     df = make_clean()
-    splits = split_data(df, SEED)
+    splits = split_data(df, SEED, **SIZES)
 
     assert len(splits.reserved) == 20
     assert len(splits.test) == 45
@@ -76,11 +88,31 @@ def test_split_sizes_and_rows_do_not_overlap():
     assert not set(splits.development.index) & set(splits.reserved.index)
 
 
+@pytest.mark.parametrize("sizes, message", [
+    ({"reserved_size": 0, "test_size": 0.25}, "split.reserved_size must be a number strictly between 0 and 1"),
+    ({"reserved_size": 0.1, "test_size": 1.5}, "split.test_size must be a number strictly between 0 and 1"),
+    ({"reserved_size": "10%", "test_size": 0.25}, "split.reserved_size"),
+])
+def test_split_sizes_outside_zero_and_one_are_rejected(sizes, message):
+    """A split size of 0, 1 or more, or not a number, is a clear config error."""
+    with pytest.raises(ValueError, match=message):
+        split_data(make_clean(), SEED, **sizes)
+
+
+def test_split_settings_reads_seed_and_sizes_from_the_config():
+    """split_settings returns the seed and sizes, and names any missing setting."""
+    cfg = {"variables": {"seed": 3}, "split": {"reserved_size": 0.2, "test_size": 0.3}}
+    assert split_settings(cfg) == {"seed": 3, "reserved_size": 0.2, "test_size": 0.3}
+    with pytest.raises(ValueError, match="split.test_size"):
+        split_settings({"variables": {"seed": 3}, "split": {"reserved_size": 0.2}})
+
+
 def test_split_is_repeatable_and_depends_on_the_seed():
+    """The same seed gives the same splits; another seed gives different ones."""
     df = make_clean()
-    first = split_data(df, SEED)
-    second = split_data(df, SEED)
-    other = split_data(df, SEED + 1)
+    first = split_data(df, SEED, **SIZES)
+    second = split_data(df, SEED, **SIZES)
+    other = split_data(df, SEED + 1, **SIZES)
 
     pdt.assert_frame_equal(first.train, second.train)
     pdt.assert_frame_equal(first.reserved, second.reserved)
@@ -88,10 +120,12 @@ def test_split_is_repeatable_and_depends_on_the_seed():
 
 
 def test_first_level_of_each_category_is_dropped():
+    """The alphabetically first level of each category is the dropped reference."""
     assert select_feature_columns(make_clean(), PREDICTORS, CATEGORICAL) == EXPECTED_COLUMNS
 
 
 def test_prepare_features_ignores_unseen_levels_and_fills_absent_ones():
+    """Unseen levels are dropped and absent ones filled with 0, keeping the frozen columns."""
     frame = make_clean(rows=3)
     frame["region"] = ["southeast", "atlantis", "northeast"]
     frame["smoker"] = "no"
@@ -105,7 +139,28 @@ def test_prepare_features_ignores_unseen_levels_and_fills_absent_ones():
     assert (X.dtypes == float).all()
 
 
+def test_fit_ols_rejects_a_rank_deficient_design():
+    """Two columns that always move together stop training with a clear error."""
+    X = pd.DataFrame({"age": [20.0, 30.0, 40.0, 50.0], "age_copy": [40.0, 60.0, 80.0, 100.0]})
+    with pytest.raises(ValueError, match=r"rank-deficient \(rank 2 of 3 columns\)"):
+        fit_ols(X, pd.Series([1.0, 2.0, 3.0, 5.0]))
+
+
+def test_fit_ols_rejects_a_constant_feature():
+    """A feature that never varies duplicates the intercept and is rejected."""
+    X = pd.DataFrame({"age": [20.0, 30.0, 40.0], "smoker_yes": [0.0, 0.0, 0.0]})
+    with pytest.raises(ValueError, match="rank-deficient"):
+        fit_ols(X, pd.Series([1.0, 2.0, 4.0]))
+
+
+def test_fit_ols_rejects_mismatched_lengths():
+    """Features and target of different lengths are named in the error."""
+    with pytest.raises(ValueError, match="3 rows but the target has 2"):
+        fit_ols(pd.DataFrame({"age": [1.0, 2.0, 3.0]}), pd.Series([1.0, 2.0]))
+
+
 def test_fit_recovers_known_coefficients():
+    """OLS recovers the coefficients used to generate the data."""
     model, _ = fit_model(make_clean(), TARGET, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS)
 
     assert model.params["const"] == pytest.approx(1000, abs=20)
@@ -115,17 +170,19 @@ def test_fit_recovers_known_coefficients():
 
 
 def test_imputer_uses_medians_of_the_frame_it_was_fitted_on():
+    """The imputer learns the medians of the rows it is fitted on."""
     df = make_clean()
     df.loc[df.index[:5], "bmi"] = np.nan
 
-    model, imputer = fit_model(df, TARGET, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS)
+    model, recipe = fit_model(df, TARGET, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS)
 
     position = EXPECTED_COLUMNS.index("bmi")
-    assert imputer.statistics_[position] == pytest.approx(df["bmi"].median())
+    assert fitted_medians(recipe)[position] == pytest.approx(df["bmi"].median())
     assert model.nobs == len(df)
 
 
 def test_train_model_fits_each_model_on_the_right_rows():
+    """The train-split model uses train rows; the final model uses all development rows."""
     df = make_clean()
     result = run_train(df)
 
@@ -135,8 +192,9 @@ def test_train_model_fits_each_model_on_the_right_rows():
 
 
 def test_imputers_do_not_learn_from_held_out_rows():
+    """Extreme values in test and reserved rows do not move the training medians."""
     df = make_clean()
-    splits = split_data(df, SEED)
+    splits = split_data(df, SEED, **SIZES)
     # An extreme value in rows outside the fit must not move the train-only median.
     df.loc[splits.test.index, "bmi"] = 1000.0
     df.loc[splits.reserved.index, "bmi"] = 1000.0
@@ -144,13 +202,14 @@ def test_imputers_do_not_learn_from_held_out_rows():
     result = run_train(df)
 
     position = EXPECTED_COLUMNS.index("bmi")
-    assert result.train_imputer.statistics_[position] == pytest.approx(
+    assert fitted_medians(result.train_preprocessor)[position] == pytest.approx(
         result.splits.train["bmi"].median()
     )
-    assert result.train_imputer.statistics_[position] < 100
+    assert fitted_medians(result.train_preprocessor)[position] < 100
 
 
 def test_final_model_ignores_reserved_rows():
+    """Changing reserved targets does not change either fitted model."""
     df = make_clean()
     baseline = run_train(df)
 
@@ -163,11 +222,13 @@ def test_final_model_ignores_reserved_rows():
 
 
 def test_training_is_repeatable():
+    """Training twice on the same data gives identical coefficients."""
     df = make_clean()
     pdt.assert_series_equal(run_train(df).final_model.params, run_train(df).final_model.params)
 
 
 def test_input_is_not_modified():
+    """Training leaves the caller's data untouched."""
     df = make_clean()
     original = df.copy()
     run_train(df)
@@ -175,6 +236,7 @@ def test_input_is_not_modified():
 
 
 def write_project(tmp_path, clean: pd.DataFrame):
+    """Write ``clean`` as the processed CSV plus a training config; return the config path."""
     (tmp_path / "data" / "processed").mkdir(parents=True)
     clean.to_csv(tmp_path / "data" / "processed" / "processed.csv", index=False)
     cfg = {
@@ -184,6 +246,7 @@ def write_project(tmp_path, clean: pd.DataFrame):
         },
         "data": {"target": TARGET, "numeric": NUMERIC, "categorical": CATEGORICAL},
         "variables": {"seed": SEED},
+        "split": SIZES,
     }
     config_path = tmp_path / "config.yaml"
     config_path.write_text(yaml.safe_dump(cfg))
@@ -191,13 +254,13 @@ def write_project(tmp_path, clean: pd.DataFrame):
 
 
 def test_run_saves_a_bundle_that_reproduces_predictions(tmp_path):
+    """run() saves a complete bundle that reproduces the in-memory predictions."""
     config_path = write_project(tmp_path, make_clean())
     result = run(config_path, root=tmp_path)
 
     bundle = joblib.load(tmp_path / "models" / "model.joblib")
     assert list(bundle) == [
         "model",
-        "imputer",
         "predictors",
         "categorical",
         "feature_columns",
@@ -212,13 +275,7 @@ def test_run_saves_a_bundle_that_reproduces_predictions(tmp_path):
                                result.final_preprocessor.transform(result.splits.reserved))
 
     reserved = result.splits.reserved
-    X = pd.DataFrame(
-        bundle["imputer"].transform(
-            prepare_features(reserved, PREDICTORS, CATEGORICAL, EXPECTED_COLUMNS)
-        ),
-        columns=EXPECTED_COLUMNS,
-        index=reserved.index,
-    )
+    X = transform_features(bundle["preprocessor"], reserved, EXPECTED_COLUMNS)
     assert np.allclose(predict_ols(bundle["model"], X), predict_ols(result.final_model, X))
     from src.infer import infer
 
@@ -226,6 +283,7 @@ def test_run_saves_a_bundle_that_reproduces_predictions(tmp_path):
 
 
 def test_saved_model_does_not_contain_training_rows(tmp_path):
+    """The saved model holds no training rows, keeping personal data out of the file."""
     config_path = write_project(tmp_path, make_clean())
     run(config_path, root=tmp_path)
 
@@ -234,13 +292,32 @@ def test_saved_model_does_not_contain_training_rows(tmp_path):
     assert bundle["model"].model.endog is None
 
 
+def test_save_model_raises_when_the_saved_file_does_not_reproduce_the_model(tmp_path, monkeypatch):
+    """A bundle that reloads with different predictions is rejected, naming the file."""
+    result = run_train(make_clean())
+    real_load = joblib.load
+
+    def load_with_wrong_model(path):
+        """Reload the bundle but swap in the train-split model, which predicts differently."""
+        bundle = real_load(path)
+        bundle["model"] = result.train_model
+        return bundle
+
+    monkeypatch.setattr("src.train.joblib.load", load_with_wrong_model)
+    model_path = tmp_path / "model.joblib"
+    with pytest.raises(ValueError, match="does not reproduce the fitted model"):
+        save_model(result, model_path, TARGET, NUMERIC, CATEGORICAL)
+
+
 def test_main_cli(tmp_path):
+    """The command line entry point trains and saves the model."""
     config_path = write_project(tmp_path, make_clean())
     main(["--config", str(config_path), "--root", str(tmp_path)])
     assert (tmp_path / "models" / "model.joblib").exists()
 
 
 def test_main_exits_with_an_error_when_processed_data_is_missing(tmp_path):
+    """A missing processed CSV exits with code 1 instead of a traceback."""
     config_path = write_project(tmp_path, make_clean())
     (tmp_path / "data" / "processed" / "processed.csv").unlink()
 
@@ -250,9 +327,39 @@ def test_main_exits_with_an_error_when_processed_data_is_missing(tmp_path):
 
 
 def test_repo_config_has_training_settings():
+    """The project config has the model path, processed data path, seed and columns."""
     cfg = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text())
     assert cfg["paths"]["model"]
     assert cfg["paths"]["processed_data"]
     assert isinstance(cfg["variables"]["seed"], int)
     assert cfg["data"]["target"] == TARGET
     assert set(cfg["data"]["numeric"] + cfg["data"]["categorical"]) == set(cfg["data"]["feature"])
+
+
+# ---------- integration: train -> evaluate ----------
+
+def test_train_split_model_is_scored_by_evaluate_on_the_test_split():
+    """The train-split model and its preprocessor feed evaluate() on unseen test rows."""
+    result = run_train(make_clean())
+    test = result.splits.test
+    X_test = transform_features(result.train_preprocessor, test, result.feature_columns)
+    metrics = evaluate(result.train_model, X_test, test[TARGET])
+    assert set(metrics) == {"r2", "mae", "rmse"}
+    assert metrics["r2"] > 0.99
+    assert metrics["mae"] < 50
+
+
+def test_saved_bundle_scores_like_the_final_model_on_reserved_rows(tmp_path):
+    """Saved bundle -> infer -> scores matches evaluate() on the in-memory final model."""
+    result = run_train(make_clean())
+    model_path = tmp_path / "model.joblib"
+    save_model(result, model_path, TARGET, NUMERIC, CATEGORICAL)
+    reserved = result.splits.reserved
+
+    from_bundle = scores(reserved[TARGET], infer(joblib.load(model_path), reserved)["prediction"])
+    X_reserved = pd.DataFrame(
+        result.final_preprocessor.transform(reserved),
+        columns=result.feature_columns,
+        index=reserved.index,
+    )
+    assert from_bundle == pytest.approx(evaluate(result.final_model, X_reserved, reserved[TARGET]))

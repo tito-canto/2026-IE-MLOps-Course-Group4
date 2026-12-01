@@ -1,0 +1,5 @@
+[flake8]
+# Project style: PEP 8 with a 120-character line limit. No rule is ignored; fix the code instead.
+max-line-length = 120
+max-complexity = 8
+exclude = .git,__pycache__,.venv,.pytest_cache

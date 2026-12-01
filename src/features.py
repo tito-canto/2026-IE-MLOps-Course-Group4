@@ -105,7 +105,7 @@ class NotebookEncoder(TransformerMixin, BaseEstimator):
     """scikit-learn transformer that applies :func:`prepare_features`.
 
     Wrapping the encoding as a transformer lets it be saved in one pipeline
-    with the imputer, so inference repeats exactly what training did.
+    with the median imputer, so inference repeats exactly what training did.
 
     Args:
         predictors: Predictor columns, numeric and categorical.
@@ -114,6 +114,16 @@ class NotebookEncoder(TransformerMixin, BaseEstimator):
     """
 
     def __init__(self, predictors: Sequence[str], categorical: Sequence[str], feature_columns: Sequence[str]):
+        """Store the frozen design; scikit-learn requires ``__init__`` to do nothing else.
+
+        Args:
+            predictors: Predictor columns, numeric and categorical.
+            categorical: Subset of ``predictors`` that are categorical.
+            feature_columns: Frozen column order from :func:`select_feature_columns`.
+
+        Returns:
+            None.
+        """
         self.predictors = predictors
         self.categorical = categorical
         self.feature_columns = feature_columns
@@ -176,15 +186,33 @@ def build_feature_recipe(
     return ColumnTransformer([('features', pipeline, list(predictors))], remainder='drop')
 
 
+def transform_features(
+    preprocessor: ColumnTransformer, frame: pd.DataFrame, feature_columns: Sequence[str]
+) -> pd.DataFrame:
+    """Apply a fitted recipe and label the result with the frozen feature columns.
+
+    Args:
+        preprocessor: Recipe from :func:`build_feature_recipe`, already fitted.
+        frame: Cleaned rows containing every predictor column.
+        feature_columns: Frozen column order the recipe outputs.
+
+    Returns:
+        Imputed features with columns ``feature_columns`` and the same index
+        as ``frame``.
+
+    Raises:
+        sklearn.exceptions.NotFittedError: If ``preprocessor`` was not fitted.
+        KeyError: If ``frame`` lacks a predictor column.
+    """
+    return pd.DataFrame(preprocessor.transform(frame), columns=list(feature_columns), index=frame.index)
+
+
 def transform_saved_features(bundle: Mapping[str, Any], frame: pd.DataFrame) -> pd.DataFrame:
     """Turn rows into model-ready features with a saved bundle's fitted recipe.
 
-    Bundles with a ``preprocessor`` use it directly. Older bundles, which only
-    hold the fitted ``imputer`` and frozen ``feature_columns``, are still
-    supported so previously saved models keep working.
-
     Args:
-        bundle: Saved bundle from :func:`src.train.save_model`.
+        bundle: Saved bundle from :func:`src.train.save_model`, holding the
+            fitted ``preprocessor`` and the frozen ``feature_columns``.
         frame: Cleaned rows containing every predictor column.
 
     Returns:
@@ -192,11 +220,13 @@ def transform_saved_features(bundle: Mapping[str, Any], frame: pd.DataFrame) -> 
         same index as ``frame``.
 
     Raises:
-        KeyError: If the bundle lacks a required entry or ``frame`` lacks a predictor.
+        ValueError: If the bundle has no fitted ``preprocessor`` (an old
+            bundle format), so it must be retrained.
+        KeyError: If ``frame`` lacks a predictor column.
     """
-    if 'preprocessor' in bundle:
-        transformed = bundle['preprocessor'].transform(frame)
-    else:
-        encoded = prepare_features(frame, bundle['predictors'], bundle['categorical'], bundle['feature_columns'])
-        transformed = bundle['imputer'].transform(encoded)
-    return pd.DataFrame(transformed, columns=bundle['feature_columns'], index=frame.index)
+    if "preprocessor" not in bundle:
+        raise ValueError(
+            "Model bundle has no fitted 'preprocessor' (old bundle format); "
+            "retrain it with: python -m src.train"
+        )
+    return transform_features(bundle["preprocessor"], frame, bundle["feature_columns"])

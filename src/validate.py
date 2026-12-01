@@ -32,7 +32,7 @@ from __future__ import annotations
 import argparse
 import logging
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 
 import pandas as pd
 
@@ -44,12 +44,97 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = ROOT / "config.yaml"
 
 
+def range_errors(df: pd.DataFrame, ranges: Mapping[str, Sequence[float | None]]) -> list[str]:
+    """Check numeric columns against inclusive ``[min, max]`` business-rule bounds.
+
+    Missing values are ignored (they are reported, not rejected). Columns that
+    are absent or not numeric are skipped, because :func:`validate_data`
+    already reports them.
+
+    Args:
+        df: Cleaned data.
+        ranges: ``{column: [min, max]}``; ``None`` leaves that side open, e.g.
+            ``{"charges": [0, None]}``.
+
+    Returns:
+        One message per violated rule, e.g.
+        ``"Column 'age' has 2 values outside [18, 100]: [7.0, 140.0]"``.
+
+    Raises:
+        ValueError: If a rule is not a ``[min, max]`` pair or has min > max.
+    """
+    errors = []
+    for column, bounds in ranges.items():
+        if not isinstance(bounds, Sequence) or isinstance(bounds, str) or len(bounds) != 2:
+            raise ValueError(f"validation.ranges.{column} must be [min, max], got {bounds!r}")
+        low, high = bounds
+        if low is not None and high is not None and low > high:
+            raise ValueError(f"validation.ranges.{column} has min {low} > max {high}")
+        if column not in df.columns or not pd.api.types.is_numeric_dtype(df[column]):
+            continue
+        values = df[column].dropna()
+        mask = pd.Series(False, index=values.index)
+        if low is not None:
+            mask |= values < low
+        if high is not None:
+            mask |= values > high
+        outside = values[mask]
+        if not outside.empty:
+            errors.append(f"Column '{column}' has {len(outside)} values outside "
+                          f"[{low}, {high}]: {sorted(outside.unique().tolist())[:5]}")
+    return errors
+
+
+def category_errors(df: pd.DataFrame, allowed_values: Mapping[str, Sequence[str]]) -> list[str]:
+    """Check categorical columns contain only the allowed levels.
+
+    Missing values are ignored; absent columns are skipped because
+    :func:`validate_data` already reports them.
+
+    Args:
+        df: Cleaned data (categories already stripped and lower-cased).
+        allowed_values: ``{column: [allowed levels]}``.
+
+    Returns:
+        One message per column with unknown levels, e.g.
+        ``"Column 'region' has values not in [...]: ['atlantis']"``.
+    """
+    errors = []
+    for column, allowed in allowed_values.items():
+        if column not in df.columns:
+            continue
+        unknown = sorted(set(df[column].dropna().astype(str)) - {str(value) for value in allowed})
+        if unknown:
+            errors.append(f"Column '{column}' has values not in {list(allowed)}: {unknown[:5]}")
+    return errors
+
+
+def validation_rules(cfg: Mapping[str, Any]) -> dict[str, Any]:
+    """Read the data-quality rules for :func:`validate_data` from the config.
+
+    Args:
+        cfg: Loaded configuration; the ``validation`` section and each rule
+            in it are optional.
+
+    Returns:
+        Keyword arguments ``expected_rows``, ``ranges`` and ``allowed_values``.
+    """
+    rules = cfg.get("validation") or {}
+    return {
+        "expected_rows": rules.get("expected_rows"),
+        "ranges": rules.get("ranges"),
+        "allowed_values": rules.get("allowed_values"),
+    }
+
+
 def validate_data(
     df: pd.DataFrame,
     required_columns: Sequence[str],
     target: str,
     numeric: Sequence[str],
     expected_rows: int | None = None,
+    ranges: Mapping[str, Sequence[float | None]] | None = None,
+    allowed_values: Mapping[str, Sequence[str]] | None = None,
 ) -> bool:
     """Check cleaned data against the schema and business rules before training.
 
@@ -64,13 +149,16 @@ def validate_data(
         numeric: Columns that must have a numeric dtype.
         expected_rows: Exact row count required. Use ``None`` for live
             requests, where a fixed count does not apply.
+        ranges: Optional business-rule bounds, see :func:`range_errors`.
+        allowed_values: Optional allowed category levels, see :func:`category_errors`.
 
     Returns:
         ``True`` when every rule passes.
 
     Raises:
         ValueError: Listing every failed rule (missing columns, no rows, wrong
-            row count, non-numeric columns, missing target values).
+            row count, non-numeric columns, missing target values, values
+            outside a range, unknown categories), or if a range rule is malformed.
     """
     numeric_columns = list(numeric) + [target]
     expected_columns = list(dict.fromkeys(list(required_columns) + numeric_columns))
@@ -97,6 +185,9 @@ def validate_data(
         missing_targets = int(df[target].isna().sum())
         if missing_targets:
             errors.append(f"Target '{target}' has {missing_targets} missing values")
+
+    errors += range_errors(df, ranges or {})
+    errors += category_errors(df, allowed_values or {})
 
     if errors:
         raise ValueError("Data validation failed: " + "; ".join(errors))
@@ -132,7 +223,7 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = ROOT) -> bool:
         required_columns=data_cfg["required_columns"],
         target=data_cfg["target"],
         numeric=data_cfg["numeric"],
-        expected_rows=cfg["validation"]["expected_rows"],
+        **validation_rules(cfg),
     )
     logger.info("Validation passed for %s", processed_path)
     return valid

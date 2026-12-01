@@ -9,7 +9,7 @@ import yaml
 import numpy as np
 
 from src import clean_data, train
-from src.validate import DEFAULT_CONFIG_PATH, main, run, validate_data
+from src.validate import DEFAULT_CONFIG_PATH, main, range_errors, run, validate_data, validation_rules
 
 TARGET = "charges"
 NUMERIC = ["age", "bmi", "children"]
@@ -255,3 +255,78 @@ def test_validate_run_then_train_run_saves_a_model(project):
     train.run(project, root=root)
 
     assert (root / "models" / "model.joblib").exists()
+
+
+# ---------- business rules: ranges and allowed categories ----------
+
+RANGES = {"age": [18, 100], "bmi": [10, 70], "children": [0, 10], "charges": [0, None]}
+ALLOWED = {"sex": ["female", "male"], "smoker": ["yes", "no"],
+           "region": ["northeast", "northwest", "southeast", "southwest"]}
+
+
+def test_values_inside_ranges_and_known_categories_pass():
+    """Data within every bound and with only known levels passes."""
+    assert validate_data(make_clean(), REQUIRED, TARGET, NUMERIC,
+                         ranges=RANGES, allowed_values=ALLOWED) is True
+
+
+@pytest.mark.parametrize("column, value, bounds", [
+    ("age", 7, r"\[18, 100\]"), ("bmi", 250.0, r"\[10, 70\]"),
+    ("children", -1, r"\[0, 10\]"), ("charges", -5.0, r"\[0, None\]"),
+])
+def test_value_outside_a_range_is_rejected(column, value, bounds):
+    """A value below the minimum or above the maximum is named with its bounds."""
+    df = make_clean()
+    df.loc[0, column] = value
+    with pytest.raises(ValueError, match=rf"Column '{column}' has 1 values outside {bounds}"):
+        validate_data(df, REQUIRED, TARGET, NUMERIC, ranges=RANGES)
+
+
+def test_unknown_category_is_rejected_and_named():
+    """A level outside allowed_values is named in the error."""
+    df = make_clean()
+    df.loc[1, "region"] = "atlantis"
+    with pytest.raises(ValueError, match=r"Column 'region' has values not in .*\['atlantis'\]"):
+        validate_data(df, REQUIRED, TARGET, NUMERIC, allowed_values=ALLOWED)
+
+
+def test_missing_values_are_not_business_rule_failures():
+    """Missing predictors are left for imputation, not counted as out of range."""
+    df = make_clean()
+    df.loc[0, "bmi"] = None
+    df.loc[1, "sex"] = None
+    assert validate_data(df, REQUIRED, TARGET, NUMERIC, ranges=RANGES, allowed_values=ALLOWED)
+
+
+def test_open_range_on_both_sides_accepts_everything():
+    """A [null, null] range checks nothing instead of crashing."""
+    assert range_errors(make_clean(), {"age": [None, None]}) == []
+
+
+@pytest.mark.parametrize("bounds, message", [
+    ([18], r"must be \[min, max\]"), ("18-100", r"must be \[min, max\]"), ([100, 18], "min 100 > max 18"),
+])
+def test_malformed_range_rule_is_rejected(bounds, message):
+    """A range that is not a [min, max] pair, or has min > max, is a config error."""
+    with pytest.raises(ValueError, match=message):
+        range_errors(make_clean(), {"age": bounds})
+
+
+def test_validation_rules_reads_the_config_with_defaults():
+    """Missing rule sections give None, so only configured rules are checked."""
+    assert validation_rules({}) == {"expected_rows": None, "ranges": None, "allowed_values": None}
+    rules = validation_rules({"validation": {"expected_rows": 3, "ranges": RANGES}})
+    assert rules == {"expected_rows": 3, "ranges": RANGES, "allowed_values": None}
+
+
+def test_repo_config_business_rules_accept_the_real_value_ranges():
+    """The project's rules accept values at the edges of the Kaggle data (age 18-64, bmi 15.96-53.13)."""
+    rules = validation_rules(yaml.safe_load(DEFAULT_CONFIG_PATH.read_text()))
+    edges = make_clean()
+    edges["age"] = [18, 64, 40]
+    edges["bmi"] = [15.96, 53.13, 30.0]
+    edges["children"] = [0, 5, 2]
+    edges["region"] = ["northeast", "northwest", "southwest"]
+    assert validate_data(edges, REQUIRED, TARGET, NUMERIC,
+                         ranges=rules["ranges"], allowed_values=rules["allowed_values"])
+    assert rules["allowed_values"]["smoker"] == ["yes", "no"]

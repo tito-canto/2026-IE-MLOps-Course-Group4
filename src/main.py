@@ -13,7 +13,7 @@ from src.infer import infer
 from src.load_data import audit_data, load_data
 from src.train import save_model, train_model
 from src.utils import check_output_paths, load_model, predictions_path, write_csv
-from src.validate import validate_data
+from src.validate import validate_data, validation_rules
 
 ROOT = Path(__file__).resolve().parent.parent
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ def run(config_path: Path, root: Path = ROOT, raw_path: Path | None = None) -> d
     audit_data(raw)
     clean = clean_data(raw, data['target'], data['numeric'], data['categorical'])
     validate_data(clean, data['required_columns'], data['target'], data['numeric'],
-                  cfg['validation'].get('expected_rows'))
+                  **validation_rules(cfg))
     write_csv(clean, processed_path)
     result = train_model(clean, data['target'], data['numeric'], data['categorical'],
                          cfg['variables']['seed'])

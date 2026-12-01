@@ -27,6 +27,20 @@ data:
   categorical: ["sex", "smoker", "region"]
 validation:
   expected_rows: 1338
+  # Business rules, checked by src/validate.py before training. Bounds are inclusive
+  # [min, max]; null leaves that side open. The Kaggle data spans age 18-64, bmi 15.96-53.13,
+  # children 0-5 and charges 1,121.87-63,770.43; the bounds below reject impossible values
+  # (typos, unit errors), not unusual but real customers.
+  ranges:
+    age: [18, 100]      # adults only: policies are sold to adults
+    bmi: [10, 70]       # outside this range is physiologically implausible
+    children: [0, 10]
+    charges: [0, null]  # a billed cost cannot be negative
+  # Quoted on purpose: YAML reads bare yes / no as true / false.
+  allowed_values:
+    sex: ["female", "male"]
+    smoker: ["yes", "no"]
+    region: ["northeast", "northwest", "southeast", "southwest"]
 variables:
   seed: 47
 evaluation:

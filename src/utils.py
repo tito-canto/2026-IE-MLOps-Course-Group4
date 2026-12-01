@@ -1,8 +1,58 @@
 """Shared file helpers for pipeline outputs."""
 from pathlib import Path
+from typing import Any, Iterable, Mapping
 
 import joblib
 import pandas as pd
+
+PREDICTIONS_FILE = "predictions.csv"
+
+
+def predictions_path(root: Path, paths: Mapping[str, Any]) -> Path:
+    """Return where batch predictions are written for a configured project.
+
+    Args:
+        root: Folder that the relative paths in the config resolve against.
+        paths: The ``paths`` section of the config; ``predictions`` names the
+            output folder.
+
+    Returns:
+        ``root / paths["predictions"] / "predictions.csv"``.
+
+    Raises:
+        KeyError: If ``paths`` has no ``predictions`` entry.
+    """
+    if "predictions" not in paths:
+        raise KeyError("Config 'paths' section needs a 'predictions' folder")
+    return Path(root) / paths["predictions"] / PREDICTIONS_FILE
+
+
+def check_output_paths(outputs: Iterable[Path], inputs: Iterable[Path]) -> None:
+    """Stop a run before it overwrites one of its own inputs or outputs.
+
+    Paths are compared after resolving, so ``data/../data/x.csv`` and
+    ``data/x.csv`` count as the same file.
+
+    Args:
+        outputs: Files the run is about to write.
+        inputs: Files the run reads and must never overwrite (data, model,
+            configuration).
+
+    Returns:
+        None when every output is distinct and no output is an input.
+
+    Raises:
+        ValueError: Naming the outputs that collide with each other or with an input.
+    """
+    resolved = [Path(path).resolve() for path in outputs]
+    protected = {Path(path).resolve() for path in inputs}
+    duplicates = sorted({str(path) for path in resolved if resolved.count(path) > 1})
+    overwrites = sorted({str(path) for path in resolved if path in protected})
+    if duplicates or overwrites:
+        raise ValueError(
+            "Output paths must be distinct and must not overwrite input data, model or "
+            f"configuration; duplicated outputs: {duplicates}, outputs that are inputs: {overwrites}"
+        )
 
 
 def write_csv(frame: pd.DataFrame, path: Path) -> None:

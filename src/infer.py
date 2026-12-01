@@ -31,6 +31,7 @@ from src.clean_data import coerce_types
 from src.features import transform_saved_features
 from src.train import predict_ols
 from src.config import load_config
+from src.utils import check_output_paths, predictions_path, write_csv
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = ROOT / "config.yaml"
@@ -95,13 +96,11 @@ def main(argv: Sequence[str] | None = None) -> pd.DataFrame:
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
     model_path = args.model or args.root / cfg["paths"]["model"]
-    output_path = args.output or args.root / cfg["paths"]["predictions"] / "predictions.csv"
-    if output_path.resolve() in {args.data.resolve(), model_path.resolve(), args.config.resolve()}:
-        raise ValueError("Output must not overwrite input data, model, or configuration")
+    output_path = args.output or predictions_path(args.root, cfg["paths"])
+    check_output_paths([output_path], [args.data, model_path, args.config])
     bundle = joblib.load(model_path)
     result = infer(bundle, pd.read_csv(args.data))
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    result.to_csv(output_path, index=False)
+    write_csv(result, output_path)
     print(f"Wrote {len(result)} predictions to {output_path}")
     return result
 

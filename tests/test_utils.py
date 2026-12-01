@@ -8,7 +8,9 @@ import pytest
 from src.infer import infer
 from src.load_data import load_data
 from src.train import save_model, train_model
-from src.utils import load_model, write_csv
+from src.utils import (
+    PREDICTIONS_FILE, check_output_paths, load_model, predictions_path, write_csv,
+)
 
 
 # ---------- write_csv ----------
@@ -88,3 +90,31 @@ def test_load_model_bundle_feeds_infer(tmp_path, raw_frame, schema,
 
     assert predictions.index.equals(reserved.index)
     assert np.isfinite(predictions["prediction"]).all()
+
+
+# ---------- output paths ----------
+
+def test_predictions_path_joins_root_folder_and_file_name(tmp_path):
+    path = predictions_path(tmp_path, {"predictions": "data/inference"})
+    assert path == tmp_path / "data" / "inference" / PREDICTIONS_FILE
+
+
+def test_predictions_path_requires_the_config_entry(tmp_path):
+    with pytest.raises(KeyError, match="predictions"):
+        predictions_path(tmp_path, {})
+
+
+def test_check_output_paths_accepts_distinct_paths(tmp_path):
+    check_output_paths([tmp_path / "a.csv", tmp_path / "b.csv"], [tmp_path / "raw.csv"])
+
+
+def test_check_output_paths_rejects_duplicated_outputs(tmp_path):
+    same = tmp_path / "out.csv"
+    with pytest.raises(ValueError, match=r"duplicated outputs: \['.*out\.csv'\]"):
+        check_output_paths([same, tmp_path / "sub" / ".." / "out.csv"], [])
+
+
+def test_check_output_paths_rejects_overwriting_an_input(tmp_path):
+    raw = tmp_path / "raw.csv"
+    with pytest.raises(ValueError, match=r"outputs that are inputs: \['.*raw\.csv'\]"):
+        check_output_paths([raw], [raw, tmp_path / "config.yaml"])

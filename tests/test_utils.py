@@ -91,9 +91,9 @@ def test_load_data_rejects_empty_frame_from_write_csv(tmp_path, schema):
 
 
 def test_load_model_bundle_feeds_infer(tmp_path, raw_frame, schema,
-                                       column_kwargs):
+                                       column_kwargs, split_kwargs):
     """Integration: a bundle loaded by load_model predicts with infer on new rows."""
-    result = train_model(raw_frame, **column_kwargs, seed=47)
+    result = train_model(raw_frame, **column_kwargs, **split_kwargs)
     path = tmp_path / "models" / "model.joblib"
     save_model(result, path, **column_kwargs)
     reserved = result.splits.reserved.drop(columns=schema["target"])

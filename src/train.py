@@ -34,7 +34,7 @@ import argparse
 import copy
 import logging
 from pathlib import Path
-from typing import NamedTuple, Sequence
+from typing import Any, Mapping, NamedTuple, Sequence
 
 import joblib
 import numpy as np
@@ -49,9 +49,7 @@ from src.utils import run_command
 
 logger = logging.getLogger(__name__)
 
-
-RESERVED_SIZE = 0.10  # share of all rows set aside as the final reserved sample
-TEST_SIZE = 0.25  # share of the development rows used as the test split
+SPLIT_SETTINGS = ("variables.seed", "split.reserved_size", "split.test_size")
 
 
 class Splits(NamedTuple):
@@ -90,25 +88,50 @@ class TrainingResult(NamedTuple):
     final_preprocessor: ColumnTransformer
 
 
-def split_data(clean: pd.DataFrame, seed: int) -> Splits:
+def split_settings(cfg: Mapping[str, Any]) -> dict[str, Any]:
+    """Read the split seed and sizes from the config.
+
+    Args:
+        cfg: Loaded configuration with ``variables.seed`` and the ``split``
+            section (``reserved_size``, ``test_size``).
+
+    Returns:
+        Keyword arguments ``seed``, ``reserved_size`` and ``test_size`` for
+        :func:`train_model` and :func:`split_data`.
+
+    Raises:
+        ValueError: If any of the three settings is missing.
+    """
+    require_settings(cfg, SPLIT_SETTINGS)
+    return {"seed": cfg["variables"]["seed"], **{key: cfg["split"][key] for key in ("reserved_size", "test_size")}}
+
+
+def split_data(clean: pd.DataFrame, seed: int, reserved_size: float, test_size: float) -> Splits:
     """Set aside the reserved sample, then split the rest into train and test.
 
-    The reserved sample (10% of rows) is never used for fitting, so the
-    quality gate is scored on data the final model has not seen.
+    The reserved sample is never used for fitting, so the quality gate is
+    scored on data the final model has not seen.
 
     Args:
         clean: Cleaned, validated data.
         seed: Random seed, so the same data always gives the same splits.
+        reserved_size: Share of all rows set aside as the reserved sample
+            (``split.reserved_size``, e.g. 0.10).
+        test_size: Share of the remaining development rows used as the test
+            split (``split.test_size``, e.g. 0.25).
 
     Returns:
-        A :class:`Splits` with development, train (75% of development), test
-        (25% of development) and reserved rows.
+        A :class:`Splits` with development, train, test and reserved rows.
 
     Raises:
-        ValueError: If there are too few rows to split.
+        ValueError: If a size is not strictly between 0 and 1, or there are
+            too few rows to split.
     """
-    development, reserved = train_test_split(clean, test_size=RESERVED_SIZE, random_state=seed)
-    train, test = train_test_split(development, test_size=TEST_SIZE, random_state=seed)
+    for name, size in (("reserved_size", reserved_size), ("test_size", test_size)):
+        if isinstance(size, bool) or not isinstance(size, (int, float)) or not 0 < size < 1:
+            raise ValueError(f"split.{name} must be a number strictly between 0 and 1, got {size!r}")
+    development, reserved = train_test_split(clean, test_size=reserved_size, random_state=seed)
+    train, test = train_test_split(development, test_size=test_size, random_state=seed)
     logger.info("Train: %d | Test: %d | Reserved: %d", len(train), len(test), len(reserved))
     return Splits(development, train, test, reserved)
 
@@ -195,6 +218,8 @@ def train_model(
     numeric: Sequence[str],
     categorical: Sequence[str],
     seed: int,
+    reserved_size: float,
+    test_size: float,
 ) -> TrainingResult:
     """Split the data, fit OLS on the train split, then refit on all development rows.
 
@@ -207,6 +232,8 @@ def train_model(
         numeric: Numeric predictor columns.
         categorical: Categorical predictor columns.
         seed: Random seed for the splits.
+        reserved_size: Share of all rows reserved for the quality gate.
+        test_size: Share of the development rows used as the test split.
 
     Returns:
         A :class:`TrainingResult` with the splits, feature design and both models.
@@ -216,7 +243,7 @@ def train_model(
         ValueError: If there are too few rows to split.
     """
     predictors = list(numeric) + list(categorical)
-    splits = split_data(clean, seed)
+    splits = split_data(clean, seed, reserved_size, test_size)
     feature_columns = select_feature_columns(splits.train, predictors, categorical)
     logger.info("Predictors: %s", feature_columns)
 
@@ -306,7 +333,7 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = PROJECT_ROOT) -> T
             not reproduce the fitted model.
     """
     cfg = load_config(Path(config_path))
-    require_settings(cfg, [*COLUMN_SETTINGS, "paths.processed_data", "paths.model", "variables.seed"])
+    require_settings(cfg, [*COLUMN_SETTINGS, *SPLIT_SETTINGS, "paths.processed_data", "paths.model"])
     processed_path = root / cfg["paths"]["processed_data"]
     model_path = root / cfg["paths"]["model"]
     data_cfg = cfg["data"]
@@ -317,7 +344,7 @@ def run(config_path: Path = DEFAULT_CONFIG_PATH, root: Path = PROJECT_ROOT) -> T
         target=data_cfg["target"],
         numeric=data_cfg["numeric"],
         categorical=data_cfg["categorical"],
-        seed=cfg["variables"]["seed"],
+        **split_settings(cfg),
     )
     save_model(
         result,

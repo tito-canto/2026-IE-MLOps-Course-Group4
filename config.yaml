@@ -43,6 +43,11 @@ validation:
     region: ["northeast", "northwest", "southeast", "southwest"]
 variables:
   seed: 47
+# Data splits (src/train.py): first set aside `reserved_size` of all rows for the quality gate,
+# then split the rest into train and test, with `test_size` of it for testing.
+split:
+  reserved_size: 0.10
+  test_size: 0.25
 evaluation:
   metrics: ["r2", "mae", "rmse"]
 # Go/no-go decision on the reserved sample. mae/rmse pass when value <= threshold,

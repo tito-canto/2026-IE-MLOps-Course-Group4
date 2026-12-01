@@ -216,9 +216,9 @@ def test_enforce_quality_gate_raises_when_failed():
 # ---------- integration: evaluate -> quality gate ----------
 
 @pytest.fixture
-def reserved_metrics(raw_frame, column_kwargs):
+def reserved_metrics(raw_frame, column_kwargs, split_kwargs):
     """Score a model trained by the real pipeline stages on its reserved rows."""
-    result = train_model(clean_data(raw_frame, **column_kwargs), seed=47, **column_kwargs)
+    result = train_model(clean_data(raw_frame, **column_kwargs), **column_kwargs, **split_kwargs)
     reserved = result.splits.reserved
     X = pd.DataFrame(result.final_preprocessor.transform(reserved),
                      columns=result.feature_columns, index=reserved.index)

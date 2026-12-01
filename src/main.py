@@ -11,7 +11,7 @@ from src.config import COLUMN_SETTINGS, DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_
 from src.evaluate import enforce_quality_gate, metrics_from_config, scores
 from src.infer import infer
 from src.load_data import audit_data, load_data
-from src.train import save_model, train_model
+from src.train import SPLIT_SETTINGS, save_model, split_settings, train_model
 from src.utils import check_output_paths, load_model, predictions_path, run_command, write_csv
 from src.validate import validate_data, validation_rules
 
@@ -34,7 +34,7 @@ def run(config_path: Path, root: Path = PROJECT_ROOT, raw_path: Path | None = No
             invalid, the gate is misconfigured, or the model fails the quality gate.
     """
     cfg = load_config(config_path)
-    require_settings(cfg, [*COLUMN_SETTINGS, 'data.required_columns', 'variables.seed',
+    require_settings(cfg, [*COLUMN_SETTINGS, 'data.required_columns', *SPLIT_SETTINGS,
                            'paths.processed_data', 'paths.model', 'paths.predictions',
                            *([] if raw_path is not None else ['paths.raw_data'])])
     paths, data = cfg['paths'], cfg['data']
@@ -50,7 +50,7 @@ def run(config_path: Path, root: Path = PROJECT_ROOT, raw_path: Path | None = No
                   **validation_rules(cfg))
     write_csv(clean, processed_path)
     result = train_model(clean, data['target'], data['numeric'], data['categorical'],
-                         cfg['variables']['seed'])
+                         **split_settings(cfg))
     save_model(result, model_path, data['target'], data['numeric'], data['categorical'])
     reserved = result.splits.reserved
     predictions = infer(load_model(model_path), reserved)

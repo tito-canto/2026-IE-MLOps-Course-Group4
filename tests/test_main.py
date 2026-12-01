@@ -27,6 +27,7 @@ def _write_pipeline_inputs(tmp_path: Path, threshold: float) -> Path:
            'data': {'required_columns': list(frame.columns), 'target': 'charges',
                     'numeric': ['age', 'bmi', 'children'], 'categorical': ['sex', 'smoker', 'region']},
            'validation': {'expected_rows': rows}, 'variables': {'seed': 47},
+           'split': {'reserved_size': 0.10, 'test_size': 0.25},
            'evaluation': {'metrics': ['mae']},
            'quality_gate': {'metric': 'mae', 'threshold': threshold}}
     config = tmp_path / 'config.yaml'

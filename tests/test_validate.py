@@ -222,12 +222,12 @@ def test_repo_config_has_validation_settings():
 # ---------- integration: validate -> train (the split) ----------
 
 def test_validated_data_is_split_and_trained(
-        messy_raw_frame, column_kwargs, validate_kwargs):
+        messy_raw_frame, column_kwargs, validate_kwargs, split_kwargs):
     """Integration: validated data is split without overlap and the model predicts finite values."""
     cleaned = clean_data.clean_data(messy_raw_frame, **column_kwargs)
     assert validate_data(cleaned, **validate_kwargs)
 
-    result = train.train_model(cleaned, **column_kwargs, seed=47)
+    result = train.train_model(cleaned, **column_kwargs, **split_kwargs)
 
     splits = result.splits
     used = splits.train.index.append(splits.test.index)
@@ -239,12 +239,12 @@ def test_validated_data_is_split_and_trained(
 
 
 def test_missing_predictor_allowed_by_validation_is_imputed_in_training(
-        raw_frame, column_kwargs, validate_kwargs):
+        raw_frame, column_kwargs, validate_kwargs, split_kwargs):
     """Integration: a missing predictor that passes validation is imputed by training."""
     raw_frame.loc[0:5, "bmi"] = np.nan
     assert validate_data(raw_frame, **validate_kwargs)
 
-    result = train.train_model(raw_frame, **column_kwargs, seed=47)
+    result = train.train_model(raw_frame, **column_kwargs, **split_kwargs)
 
     assert np.isfinite(result.final_model.params).all()
 

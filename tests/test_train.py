@@ -18,6 +18,7 @@ from src.train import (
     run,
     save_model,
     split_data,
+    split_settings,
     train_model,
 )
 
@@ -26,6 +27,7 @@ NUMERIC = ["age", "bmi", "children"]
 CATEGORICAL = ["sex", "smoker", "region"]
 PREDICTORS = NUMERIC + CATEGORICAL
 SEED = 47
+SIZES = {"reserved_size": 0.10, "test_size": 0.25}
 EXPECTED_COLUMNS = [
     "age",
     "bmi",
@@ -68,13 +70,13 @@ def fitted_medians(recipe):
 
 def run_train(df: pd.DataFrame):
     """Train on ``df`` with this module's column roles and seed."""
-    return train_model(df, TARGET, NUMERIC, CATEGORICAL, SEED)
+    return train_model(df, TARGET, NUMERIC, CATEGORICAL, SEED, **SIZES)
 
 
 def test_split_sizes_and_rows_do_not_overlap():
     """Splits are 10% reserved, then 75/25 train/test, with no row in two splits."""
     df = make_clean()
-    splits = split_data(df, SEED)
+    splits = split_data(df, SEED, **SIZES)
 
     assert len(splits.reserved) == 20
     assert len(splits.test) == 45
@@ -86,12 +88,31 @@ def test_split_sizes_and_rows_do_not_overlap():
     assert not set(splits.development.index) & set(splits.reserved.index)
 
 
+@pytest.mark.parametrize("sizes, message", [
+    ({"reserved_size": 0, "test_size": 0.25}, "split.reserved_size must be a number strictly between 0 and 1"),
+    ({"reserved_size": 0.1, "test_size": 1.5}, "split.test_size must be a number strictly between 0 and 1"),
+    ({"reserved_size": "10%", "test_size": 0.25}, "split.reserved_size"),
+])
+def test_split_sizes_outside_zero_and_one_are_rejected(sizes, message):
+    """A split size of 0, 1 or more, or not a number, is a clear config error."""
+    with pytest.raises(ValueError, match=message):
+        split_data(make_clean(), SEED, **sizes)
+
+
+def test_split_settings_reads_seed_and_sizes_from_the_config():
+    """split_settings returns the seed and sizes, and names any missing setting."""
+    cfg = {"variables": {"seed": 3}, "split": {"reserved_size": 0.2, "test_size": 0.3}}
+    assert split_settings(cfg) == {"seed": 3, "reserved_size": 0.2, "test_size": 0.3}
+    with pytest.raises(ValueError, match="split.test_size"):
+        split_settings({"variables": {"seed": 3}, "split": {"reserved_size": 0.2}})
+
+
 def test_split_is_repeatable_and_depends_on_the_seed():
     """The same seed gives the same splits; another seed gives different ones."""
     df = make_clean()
-    first = split_data(df, SEED)
-    second = split_data(df, SEED)
-    other = split_data(df, SEED + 1)
+    first = split_data(df, SEED, **SIZES)
+    second = split_data(df, SEED, **SIZES)
+    other = split_data(df, SEED + 1, **SIZES)
 
     pdt.assert_frame_equal(first.train, second.train)
     pdt.assert_frame_equal(first.reserved, second.reserved)
@@ -173,7 +194,7 @@ def test_train_model_fits_each_model_on_the_right_rows():
 def test_imputers_do_not_learn_from_held_out_rows():
     """Extreme values in test and reserved rows do not move the training medians."""
     df = make_clean()
-    splits = split_data(df, SEED)
+    splits = split_data(df, SEED, **SIZES)
     # An extreme value in rows outside the fit must not move the train-only median.
     df.loc[splits.test.index, "bmi"] = 1000.0
     df.loc[splits.reserved.index, "bmi"] = 1000.0
@@ -225,6 +246,7 @@ def write_project(tmp_path, clean: pd.DataFrame):
         },
         "data": {"target": TARGET, "numeric": NUMERIC, "categorical": CATEGORICAL},
         "variables": {"seed": SEED},
+        "split": SIZES,
     }
     config_path = tmp_path / "config.yaml"
     config_path.write_text(yaml.safe_dump(cfg))

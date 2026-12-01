@@ -14,5 +14,7 @@
   `tests/` has no docstring, or a `src/` function's docstring lacks `Args:` / `Returns:`;
   `test_dependencies.py` fails if an import is unlisted or a version unpinned; `pytest.ini`
   turns a rank-deficient OLS design (`SingularMatrixWarning`) into a failure;
+  `test_logging.py` fails if a module configures logging itself instead of using
+  `getLogger(__name__)`, or the log file is not opened in append mode;
   `test_security.py` fails if `.env` is not git-ignored, a data, model or log file is tracked,
   a notebook is committed with outputs, or a tracked file contains a key, token or password

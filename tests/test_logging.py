@@ -176,3 +176,11 @@ def test_src_logging_does_not_shadow_the_standard_library():
     assert src.main.logging is logging
     assert Path(logging.__file__).parent.name == "logging"
     assert pipeline_logging.logging is logging
+
+
+@pytest.mark.parametrize("path", sorted(SRC.glob("*.py")), ids=lambda p: p.name)
+def test_pipeline_code_never_prints(path):
+    """Output goes through logging (console and log file), never print()."""
+    calls = [n.lineno for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "print"]
+    assert calls == [], f"print() at lines {calls}"

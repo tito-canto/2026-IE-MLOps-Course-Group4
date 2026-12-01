@@ -15,6 +15,6 @@
   `test_dependencies.py` fails if an import is unlisted or a version unpinned; `pytest.ini`
   turns a rank-deficient OLS design (`SingularMatrixWarning`) into a failure;
   `test_logging.py` fails if a module configures logging itself instead of using
-  `getLogger(__name__)`, or the log file is not opened in append mode;
+  `getLogger(__name__)`, pipeline code calls `print()`, or the log file is not opened in append mode;
   `test_security.py` fails if `.env` is not git-ignored, a data, model or log file is tracked,
   a notebook is committed with outputs, or a tracked file contains a key, token or password

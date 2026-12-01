@@ -118,7 +118,7 @@ def test_prediction_report_preserves_rows_and_input():
 
 @pytest.mark.parametrize("bundle", [False, True])
 @pytest.mark.parametrize("export", [False, True])
-def test_cli_saved_models_and_exports(tmp_path, capsys, bundle, export):
+def test_cli_saved_models_and_exports(tmp_path, caplog, bundle, export):
     """The CLI scores plain models and saved bundles, optionally exporting score CSVs."""
     import json
     import joblib
@@ -152,7 +152,8 @@ def test_cli_saved_models_and_exports(tmp_path, capsys, bundle, export):
         args += ["--output-dir", str(output)]
     result = main(args)
     assert result == pytest.approx({"mae": 0., "rmse": 0.}, abs=1e-9)
-    assert json.loads(capsys.readouterr().out) == result
+    logged = caplog.text.split("Held-out metrics: ", 1)[1].splitlines()[0]
+    assert json.loads(logged) == result
     if export:
         saved = pd.read_csv(output / "evaluation_predictions.csv")
         np.testing.assert_allclose(saved.predicted_charges, held_out.charges)

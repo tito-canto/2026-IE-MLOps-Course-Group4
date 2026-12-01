@@ -2,9 +2,9 @@
 evaluate.py  [Step 6: EVALUATE]
 ===============================
 Purpose   Score the fitted pipeline on data it has never seen
-Input     Fitted pipeline + X_eval, y_eval (validation split; test split once, at the end)
+Input     Fitted model + X_eval, y_eval (the test split, or the reserved sample for the gate)
 Output    Dictionary of plain numbers, e.g. {"r2": 0.78, "mae": 4180.5, "rmse": 5920.3}
-Called by main.py          Feeds  stage 3: the quality gate and experiment tracking
+Called by main.py          Feeds  enforce_quality_gate() (go/no-go), later experiment tracking
 
 Why it matters
 - Never score on training data: it hides overfitting

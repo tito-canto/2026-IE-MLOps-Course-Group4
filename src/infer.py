@@ -3,17 +3,19 @@ infer.py  [Step 7: INFER]
 =========================
 Purpose   Turn new, unseen records into predictions with the saved pipeline
 Input     Fitted pipeline + new data (DataFrame, same feature columns, no target)
-Output    DataFrame with a fixed schema: "prediction" (+ optional "probability"), same index as input
-Called by main.py (batch, writes reports/predictions.csv) and api.py (stage 3, live requests)
+Output    DataFrame with a fixed schema: one "prediction" column, same index as input
+Called by main.py (scores the reserved sample) and the CLI below (writes
+          <paths.predictions>/predictions.csv, data/inference/ by default)
+Uses      clean_data.coerce_types (same cleaning as training), features.py, train.predict_ols
 
 Why it matters
 - No training here: inference is reused unchanged by the API, so batch and live results match
 - Fixed output columns: downstream teams can rely on them
-- Keep the input index (and ID) so predictions join back to source records
+- The returned DataFrame keeps the input index, so predictions join back to source records
 
 Tests     tests/test_infer.py (stage 2)
 
-Run       python -m src.infer --data new_records.csv [--output reports/predictions.csv]
+Run       python -m src.infer --data new_records.csv [--output data/inference/predictions.csv]
           Only load trusted joblib artifacts. Unseen categories follow the notebook:
           their dummy columns are discarded when aligning the saved feature design.
 """

@@ -2,10 +2,10 @@
 validate.py  [Step 3: VALIDATE, the data quality gate]
 ======================================================
 Purpose   Check schema, types and business rules BEFORE expensive steps run
-Input     Clean DataFrame + the rules (required columns, allowed target values, ranges)
+Input     Clean DataFrame + the rules (required columns, numeric columns, target, expected rows)
 Output    True if valid, otherwise a clear error that stops the pipeline
 Called by main.py (training) and api.py (stage 3, every live request)
-Next      the split in main.py
+Next      train.py (the split)
 
 Why it matters
 - Garbage in, garbage out: stop bad data at the door, not deep inside training

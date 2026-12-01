@@ -4,7 +4,7 @@ load_data.py  [Step 1: LOAD]
 Purpose   Read the raw dataset into a DataFrame, exactly as it is on disk
 Input     Path to the raw file (config: paths.raw_data)
 Output    Raw pandas DataFrame, untouched
-Called by main.py          Uses   utils.py (file reading)
+Called by main.py, clean_data.py   Uses   config.py (settings)
 Next      clean_data.py
 
 Why it matters

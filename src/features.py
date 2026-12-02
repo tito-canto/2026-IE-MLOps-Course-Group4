@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Mapping, Sequence
 
+import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
@@ -164,10 +165,107 @@ class NotebookEncoder(TransformerMixin, BaseEstimator):
         return prepare_features(X, self.predictors, self.categorical, self.feature_columns)
 
 
+def derived_columns(base_columns: Sequence[str], derived: Mapping[str, Any] | None) -> list[str]:
+    """Name the features derived from the encoded columns, checking the config.
+
+    Args:
+        base_columns: Encoded columns from :func:`select_feature_columns`.
+        derived: The config's ``features`` section: ``thresholds``
+            (``{column: edge}``) and ``interactions`` (pairs of columns);
+            ``None`` derives nothing.
+
+    Returns:
+        Names in output order, e.g. ``["bmi_ge_30", "smoker_yes_x_bmi"]``.
+
+    Raises:
+        ValueError: If an entry is malformed or names a column that does not exist.
+    """
+    derived = derived or {}
+    available, names = list(base_columns), []
+    for column, edge in (derived.get("thresholds") or {}).items():
+        if isinstance(edge, bool) or not isinstance(edge, (int, float)):
+            raise ValueError(f"features.thresholds.{column} must be a number, got {edge!r}")
+        names.append((f"{column}_ge_{edge:g}", [column]))
+    for pair in derived.get("interactions") or []:
+        if not isinstance(pair, Sequence) or isinstance(pair, str) or len(pair) != 2:
+            raise ValueError(f"features.interactions entries must be pairs of columns, got {pair!r}")
+        names.append((f"{pair[0]}_x_{pair[1]}", list(pair)))
+    for name, sources in names:
+        unknown = [source for source in sources if source not in available]
+        if unknown:
+            raise ValueError(f"Derived feature {name!r} uses unknown columns {unknown}; available: {available}")
+        available.append(name)
+    return [name for name, _ in names]
+
+
+class DerivedFeatures(TransformerMixin, BaseEstimator):
+    """Append threshold flags and interactions to the imputed, encoded columns.
+
+    It runs after imputation, so a missing value is imputed before it is
+    compared with a threshold instead of silently counting as below it.
+
+    Args:
+        base_columns: Encoded columns, in the order they arrive.
+        derived: The config's ``features`` section, see :func:`derived_columns`.
+    """
+
+    def __init__(self, base_columns: Sequence[str], derived: Mapping[str, Any] | None = None):
+        """Store the design; scikit-learn requires ``__init__`` to do nothing else.
+
+        Args:
+            base_columns: Encoded columns, in the order they arrive.
+            derived: The config's ``features`` section.
+
+        Returns:
+            None.
+        """
+        self.base_columns = base_columns
+        self.derived = derived
+
+    def fit(self, X, y=None):
+        """Check the configured features exist; nothing is learned from the rows.
+
+        Args:
+            X: Imputed rows, one column per ``base_columns``.
+            y: Ignored; present for scikit-learn compatibility.
+
+        Returns:
+            This transformer, so calls can be chained.
+
+        Raises:
+            ValueError: If a configured feature is malformed or unknown.
+        """
+        derived_columns(self.base_columns, self.derived)
+        self.is_fitted_ = True
+        return self
+
+    def transform(self, X) -> np.ndarray:
+        """Append the derived features to the imputed columns.
+
+        Args:
+            X: Imputed rows, one column per ``base_columns``.
+
+        Returns:
+            An array of the base columns followed by :func:`derived_columns`.
+
+        Raises:
+            sklearn.exceptions.NotFittedError: If :meth:`fit` was not called.
+        """
+        check_is_fitted(self, "is_fitted_")
+        frame = pd.DataFrame(np.asarray(X, dtype=float), columns=list(self.base_columns))
+        derived = self.derived or {}
+        for column, edge in (derived.get("thresholds") or {}).items():
+            frame[f"{column}_ge_{edge:g}"] = (frame[column] >= edge).astype(float)
+        for left, right in derived.get("interactions") or []:
+            frame[f"{left}_x_{right}"] = frame[left] * frame[right]
+        return frame.to_numpy()
+
+
 def build_feature_recipe(
-    predictors: Sequence[str], categorical: Sequence[str], feature_columns: Sequence[str]
+    predictors: Sequence[str], categorical: Sequence[str], feature_columns: Sequence[str],
+    derived: Mapping[str, Any] | None = None,
 ) -> ColumnTransformer:
-    """Build the shared, unfitted preprocessing recipe: encode, then median-impute.
+    """Build the shared, unfitted preprocessing recipe: encode, median-impute, derive.
 
     Training fits this recipe and saves it inside the model bundle, so
     inference reuses the same encoding and the medians learned on fit data.
@@ -176,13 +274,16 @@ def build_feature_recipe(
         predictors: Predictor columns, numeric and categorical.
         categorical: Subset of ``predictors`` that are categorical.
         feature_columns: Frozen column order from :func:`select_feature_columns`.
+        derived: Optional derived features, see :func:`derived_columns`.
 
     Returns:
         An unfitted ``ColumnTransformer`` that outputs ``feature_columns``
-        and drops every other input column (including the target).
+        followed by the derived columns, and drops every other input column
+        (including the target).
     """
     encoder = NotebookEncoder(predictors, categorical, feature_columns)
-    pipeline = Pipeline([('encode', encoder), ('impute', SimpleImputer(strategy='median'))])
+    pipeline = Pipeline([('encode', encoder), ('impute', SimpleImputer(strategy='median')),
+                         ('derive', DerivedFeatures(list(feature_columns), derived))])
     return ColumnTransformer([('features', pipeline, list(predictors))], remainder='drop')
 
 

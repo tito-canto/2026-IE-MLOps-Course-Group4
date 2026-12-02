@@ -405,7 +405,7 @@ def test_training_settings_add_the_objective_to_the_split_settings():
     cfg = {"variables": {"seed": 3}, "split": {"reserved_size": 0.2, "test_size": 0.3},
            "model": {"objective": "absolute_error"}}
     assert training_settings(cfg) == {"seed": 3, "reserved_size": 0.2, "test_size": 0.3,
-                                      "objective": "absolute_error"}
+                                      "objective": "absolute_error", "derived": {}}
     cfg["model"]["objective"] = "huber"
     with pytest.raises(ValueError, match="model.objective must be one of"):
         training_settings(cfg)

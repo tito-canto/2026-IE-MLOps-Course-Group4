@@ -26,6 +26,16 @@ data:
   target: "charges"
   numeric: ["age", "bmi", "children"]
   categorical: ["smoker", "region"]
+# Features derived after encoding and imputation (src/features.py). A threshold adds a 0/1 flag named
+# <column>_ge_<edge>; an interaction adds the product of two encoded columns, named <a>_x_<b>.
+# bmi 30 is the WHO obesity edge the similar-customers baseline also uses.
+features:
+  thresholds:
+    bmi: 30
+  interactions:
+    - ["smoker_yes", "age"]
+    - ["smoker_yes", "bmi"]
+    - ["smoker_yes", "bmi_ge_30"]
 validation:
   expected_rows: 1338
   # Business rules, checked by src/validate.py before training. Bounds are inclusive

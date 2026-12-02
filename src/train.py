@@ -44,7 +44,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
 
 from src.config import COLUMN_SETTINGS, DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config, require_settings
-from src.features import build_feature_recipe, select_feature_columns, transform_features
+from src.features import build_feature_recipe, derived_columns, select_feature_columns, transform_features
 from src.utils import run_command
 
 logger = logging.getLogger(__name__)
@@ -121,8 +121,9 @@ def training_settings(cfg: Mapping[str, Any]) -> dict[str, Any]:
             section and ``model.objective``.
 
     Returns:
-        Keyword arguments ``seed``, ``reserved_size``, ``test_size`` and
-        ``objective`` for :func:`train_model`.
+        Keyword arguments ``seed``, ``reserved_size``, ``test_size``,
+        ``objective`` and ``derived`` (the optional ``features`` section) for
+        :func:`train_model`.
 
     Raises:
         ValueError: If a setting is missing or the objective is unknown.
@@ -131,7 +132,7 @@ def training_settings(cfg: Mapping[str, Any]) -> dict[str, Any]:
     objective = cfg["model"]["objective"]
     if objective not in OBJECTIVES:
         raise ValueError(f"model.objective must be one of {sorted(OBJECTIVES)}, got {objective!r}")
-    return {**split_settings(cfg), "objective": objective}
+    return {**split_settings(cfg), "objective": objective, "derived": cfg.get("features") or {}}
 
 
 def objective_mismatch(cfg: Mapping[str, Any]) -> str | None:
@@ -241,6 +242,7 @@ def fit_model(
     categorical: Sequence[str],
     feature_columns: Sequence[str],
     objective: str,
+    derived: Mapping[str, Any] | None = None,
 ):
     """Fit the feature recipe and the linear model on ``frame``.
 
@@ -251,6 +253,7 @@ def fit_model(
         categorical: Subset of ``predictors`` that are categorical.
         feature_columns: Frozen design from :func:`select_feature_columns`.
         objective: Loss to minimise, see :func:`fit_linear`.
+        derived: Optional derived features, see :func:`src.features.derived_columns`.
 
     Returns:
         ``(model, recipe)``: the fitted linear model and the fitted
@@ -259,10 +262,12 @@ def fit_model(
 
     Raises:
         KeyError: If a predictor or the target is missing from ``frame``.
-        ValueError: If the design is rank-deficient (see :func:`fit_linear`).
+        ValueError: If a derived feature is invalid or the design is
+            rank-deficient (see :func:`fit_linear`).
     """
-    recipe = build_feature_recipe(predictors, categorical, feature_columns).fit(frame)
-    return fit_linear(transform_features(recipe, frame, feature_columns), frame[target], objective), recipe
+    recipe = build_feature_recipe(predictors, categorical, feature_columns, derived).fit(frame)
+    columns = [*feature_columns, *derived_columns(feature_columns, derived)]
+    return fit_linear(transform_features(recipe, frame, columns), frame[target], objective), recipe
 
 
 def train_model(
@@ -274,6 +279,7 @@ def train_model(
     reserved_size: float,
     test_size: float,
     objective: str,
+    derived: Mapping[str, Any] | None = None,
 ) -> TrainingResult:
     """Split the data, fit the model on the train split, then refit on all development rows.
 
@@ -289,26 +295,29 @@ def train_model(
         reserved_size: Share of all rows reserved for the quality gate.
         test_size: Share of the development rows used as the test split.
         objective: Loss the model minimises (``model.objective``), see :func:`fit_linear`.
+        derived: Optional derived features (the config's ``features`` section),
+            see :func:`src.features.derived_columns`.
 
     Returns:
         A :class:`TrainingResult` with the splits, feature design and both models.
 
     Raises:
         KeyError: If a predictor or the target is missing from ``clean``.
-        ValueError: If there are too few rows to split.
+        ValueError: If there are too few rows to split or a derived feature is invalid.
     """
     predictors = list(numeric) + list(categorical)
     splits = split_data(clean, seed, reserved_size, test_size)
-    feature_columns = select_feature_columns(splits.train, predictors, categorical)
+    base_columns = select_feature_columns(splits.train, predictors, categorical)
+    feature_columns = [*base_columns, *derived_columns(base_columns, derived)]
     logger.info("Predictors: %s", feature_columns)
 
     train_split_model, train_preprocessor = fit_model(
-        splits.train, target, predictors, categorical, feature_columns, objective
+        splits.train, target, predictors, categorical, base_columns, objective, derived
     )
     logger.info("Model summary (train split):\n%s", train_split_model.summary())
 
     final_model, final_preprocessor = fit_model(
-        splits.development, target, predictors, categorical, feature_columns, objective
+        splits.development, target, predictors, categorical, base_columns, objective, derived
     )
     logger.info("Final model summary (all development rows):\n%s", final_model.summary())
 

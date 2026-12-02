@@ -80,8 +80,8 @@ model:
 # The business case promises an MAE target and the model is trained to minimise absolute
 # error (model.objective), so training and the gate optimise the same thing. Threshold =
 # 0.90 * baseline_mae, where baseline_mae = 2423.5 is the similar-customers method on the same
-# reserved sample (see README, "Problem and baseline"). The current model scores ~2806 and
-# fails this gate.
+# reserved sample (see README, "Problem and baseline"). The current model scores ~1502 and
+# passes this gate.
 quality_gate:
   metric: "mae"
   threshold: 2181.2

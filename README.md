@@ -71,8 +71,7 @@ the cleaned CSV and the reserved-sample predictions, then applies the **quality 
 reserved-sample MAE is above the threshold, it logs `Quality gate failed`, exits with code 1 and
 writes no model, so `paths.model` keeps the last approved model (if any). With the current
 threshold (0.90 × the measured baseline MAE, see [Goal and success metrics](#goal-and-success-metrics))
-the current model **fails the gate**; this is the expected, honest result until a better
-model is trained.
+the current model **passes the gate** (MAE 1,501.5 against 2,181.2).
 
 Predictions from this command are held-out evaluation predictions. For new records use
 `python -m src.infer --data <new-records.csv>`. Each step can also run on its own:
@@ -117,15 +116,15 @@ the same rows the model's quality gate uses. The method is implemented in `src/b
 (settings in the `baseline` section of `config.yaml`): `python -m src.baseline` reproduces the
 numbers below, and every `python -m src.main` run logs it next to the model.
 
-| Measure (reserved sample, n = 134) | Similar-customers baseline | Current model (median regression) | Previous model (OLS) |
-| --- | --- | --- | --- |
-| `mae` (in `charges` units per customer per year) | **2,423.5** | 2,806.4 | 4,035.4 |
-| Cost-underestimation rate (`underestimation_rate`) | **26.1%** | 57.5% | 41.0% |
-| Average amount underestimated per customer per year | **1,098** | 1,628 | 2,275 |
-| For reference: `mae` of predicting the overall mean | 9,932.0 | n/a | n/a |
+| Measure (reserved sample, n = 134) | Similar-customers baseline | Current model (median, with interactions) | Median without interactions | Previous model (OLS) |
+| --- | --- | --- | --- | --- |
+| `mae` (in `charges` units per customer per year) | 2,423.5 | **1,501.5** | 2,806.4 | 4,035.4 |
+| Cost-underestimation rate (`underestimation_rate`) | **26.1%** | 53.0% | 57.5% | 41.0% |
+| Average amount underestimated per customer per year | **1,098** | 1,263 | 1,628 | 2,275 |
+| For reference: `mae` of predicting the overall mean | 9,932.0 | n/a | n/a | n/a |
 
-The current model does **not** beat the baseline: its MAE is 16% higher and it
-underestimates more customers. Every group in the baseline had matching past customers, so
+The current model beats the baseline on MAE (38% lower) but **not** on the business KPI: it
+underestimates twice as many customers, and by more on average. Every group in the baseline had matching past customers, so
 no fallback was needed. These values come from the historical dataset; the live rate must be
 re-measured on real sales quotes.
 
@@ -155,14 +154,15 @@ now use the same metric (`mae`), threshold (2,181.2) and direction (lower is bet
 
 The notebook's ordinary least squares (OLS) minimised **squared** error instead, so a few very
 expensive customers (mostly smokers with high BMI) pulled the fit. Switching the objective cut
-the reserved-sample MAE from 4,035.4 to 2,806.4 (−30%), with the same features.
+the reserved-sample MAE from 4,035.4 to 2,806.4 (−30%), with the same features. Adding a BMI ≥ 30
+flag and smoker interactions with age, BMI and that flag (`features` in `config.yaml`) cut it to
+1,501.5. They were chosen on the train/test split (test MAE 3,484 to 1,978), not on the reserved sample.
 
 **Trade-off the team must weigh:** a median model is too low for about half of all customers
-by design, so the business KPI got worse (57.5% underestimated, from 41.0%). MAE and the
+by design, so the business KPI got worse than OLS (53.0% underestimated, from 41.0%). MAE and the
 underestimation rate pull in opposite directions. If the KPI matters more than MAE, the gate
 should judge `underestimation_rate` (supported) and the model should predict a higher quantile;
-that is a business decision, not a technical one. The model still fails the MAE gate. Next
-option: add the smoker × BMI and smoker × age interactions the baseline groups capture. Any
+that is a business decision, not a technical one. Any
 replacement must pass the same gate.
 
 ### Solution
@@ -191,16 +191,16 @@ before go-live, and only the fields the model really needs. The Kaggle training 
 names or IDs, but it holds the same health fields.
 
 Which fields we really need, based on the median-regression fit on all development rows
-(effects on the median cost):
+(effects on the median cost; smoking, BMI and age act together, so read them as a group):
 
 | Field | Sensitivity | Effect on `charges` (coefficient, p-value) | Decision |
 | --- | --- | --- | --- |
-| `smoker` | Health data | +30,815 for smokers, p < 0.001 (largest effect) | Needed |
+| `smoker` | Health data | About +33,500 for a smoker aged 40 with BMI 35, +13,600 with BMI 25 (largest effect) | Needed |
 | `age` | Personal | +264 per year, p < 0.001 | Needed |
-| `bmi` | Health data | +35 per BMI point, p < 0.001 | Needed for now: small on its own, but the baseline shows BMI matters for smokers; review after adding the smoker × BMI interaction |
-| `children` | Personal | +414 per child, p < 0.001 | Needed (small effect, low sensitivity) |
-| `region` | Personal | −274 to −656 versus northeast, p ≤ 0.008 | Under review; drop if a model without it passes the gate |
-| `sex` | Personal, protected characteristic | −405 for men, p < 0.001 in the model with `sex`; removing it raises MAE by only 30 (about 1%) | **Not used.** Removed from `config.yaml`: protected characteristic, tiny accuracy gain |
+| `bmi` | Health data | For smokers: +490 per BMI point and +14,923 from BMI 30, both p < 0.001; none for non-smokers (p = 0.95) | Needed |
+| `children` | Personal | +416 per child, p < 0.001 | Needed (small effect, low sensitivity) |
+| `region` | Personal | −153 to −615 versus northeast (northwest p = 0.052, others p < 0.001) | Under review; drop if a model without it passes the gate |
+| `sex` | Personal, protected characteristic | Measured before the interactions: −405 for men, p < 0.001; removing it raised MAE by only 30 (about 1%) | **Not used.** Removed from `config.yaml`: protected characteristic, tiny accuracy gain |
 
 What we do **not** collect or keep: names, contact details, ID or policy numbers, and any
 other health data. The model needs none of them. Inputs are used to produce a quote and are
@@ -222,17 +222,17 @@ All figures are measured on the same reserved sample (134 customers) and reprodu
 
 | Question | Evidence |
 | --- | --- |
-| Does the model beat the current method? | **No.** MAE 2,806.4 vs. 2,423.5 and 57.5% vs. 26.1% of customers underestimated |
-| What is at stake per customer? | The current method underestimates by 1,098 per customer per year on average; the current model by 1,628 (OLS: 2,275) |
+| Does the model beat the current method? | **On MAE, yes; on the KPI, no.** MAE 1,501.5 vs. 2,423.5, but 53.0% vs. 26.1% of customers underestimated |
+| What is at stake per customer? | The current method underestimates by 1,098 per customer per year on average; the current model by 1,263 (OLS: 2,275) |
 | What does it cost to run? | A full training run takes about 3 seconds and one prediction about 7 ms on a laptop; no paid infrastructure is used yet |
-| How much complexity does it add? | 11 Python modules, about 290 automated tests and one config file, maintained by the team |
+| How much complexity does it add? | 11 Python modules, about 350 automated tests and one config file, maintained by the team |
 | What does the pipeline give even before the model wins? | A reproducible baseline, data validation, and a quality gate that stops any model that does not beat the current method by 10% |
 
-**What this means:** today the simple similar-customers method is both cheaper and more
-accurate, so the current model should not replace it. The value of the pipeline so far is that the
-comparison is automatic and repeatable: a better model (for example the smoker × BMI and smoker ×
-age interactions, see above) can be adopted as soon as it passes the gate, and the team can see quickly if no model ever does. **Decision needed (team):** how long to
-keep investing in models before keeping the similar-customers method instead.
+**What this means:** the model is now clearly more accurate on a typical quote and passes the
+quality gate, but it underestimates twice as many customers as the current method. Since the case's
+business KPI is that underestimation rate (target 20.9% or lower), passing the gate alone is not
+enough to replace the current method. **Decision needed (team):** whether to judge the model on
+`underestimation_rate` as well, and predict a higher quantile than the median.
 
 | Risk | Mitigation |
 | --- | --- |
@@ -244,8 +244,8 @@ keep investing in models before keeping the similar-customers method instead.
 
 - **Context:** realistic target level (manual, pipeline or automated delivery) not chosen
 - **Problem:** pain point (what goes wrong with the current method) not stated; the baseline is measured on historical data only
-- **Model:** the current model fails the MAE quality gate (2,806.4 vs. 2,181.2 required) and does not beat the similar-customers baseline; it is not fit for use
-- **Metrics:** `mae` does not measure the direction of errors; training on it made the model underestimate 57.5% of customers. Whether the gate should judge `mae` or `underestimation_rate` is not decided
+- **Model:** it passes the MAE quality gate (1,501.5 vs. 2,181.2 required) but misses the business KPI (53.0% underestimated vs. a 20.9% target); `sex` and `region` have not been re-tested with the interactions
+- **Metrics:** `mae` does not measure the direction of errors; training on it makes the model underestimate 53.0% of customers. Whether the gate should judge `mae` or `underestimation_rate` is not decided
 - **Solution:** legal or policy basis for using `bmi` not documented; future coverage decisions in or out of scope not decided; person responsible for the final decision not named; no rule for what triggers the fallback; GitHub Pages cannot serve real-time predictions, so hosting must be revisited
 - **Data:** owner, licence and whether the data is simulated To be confirmed; label source not stated; retraining frequency not set, and labels only arrive after a full year of coverage; self-reported `smoker` and `bmi` not addressed; legal basis for processing health data and the impact assessment not yet done; the raw and processed CSVs still contain `sex` (the model ignores it), so ingestion should drop unused fields
 - **Risks:** no data quality or operational risk listed; `mae` monitoring is delayed by about a year with no early-warning monitor; infrastructure cost conflicts with tools rated LOW and is not labelled as an estimate
